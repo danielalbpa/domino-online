@@ -828,7 +828,7 @@ function Home({
       )}
 
       <footer className="mt-auto pt-8 text-right text-[11px] font-bold tracking-[0.22em] text-[#ffe9bd]/70 [text-shadow:0_1px_4px_rgba(0,0,0,.8)]">
-        Multiplay
+        PONTIPLAY
       </footer>
       <div className="h-4 shrink-0" aria-hidden="true" />
     </main>

@@ -1,10 +1,10 @@
-# Dominó Online — Multiplay (versão Render)
+# Dominó Online — PONTIPLAY (versão Render)
 
 O mesmo jogo, rodando num servidor próprio no **Render grátis**, sem a
 barrinha da plataforma em cima. Regras da mesa, salas com código, fila
 online, mesas de fichas **fictícias** (sem dinheiro de verdade, sem compra,
 sem saque, sem Pix), microfone só dentro da sala e a entrada animada com
-o nome **Multiplay** no cantinho — tudo igual.
+o nome **PONTIPLAY** no cantinho — tudo igual.
 
 Quem entra é visitante: escolhe o nome na mesa e o aparelho guarda um
 token pra reconhecer a pessoa nas próximas visitas (igual ao link de hoje).

@@ -1,4 +1,4 @@
-// Servidor standalone do Dominó Online (Multiplay) para o Render.
+// Servidor standalone do Dominó Online (PONTIPLAY) para o Render.
 // Serve a tela compilada (client/dist) e expõe as ações do jogo em
 // POST /actions com { action, args } — a mesma semântica do Space,
 // sem a barrinha da plataforma.
@@ -185,5 +185,5 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, () => {
-  console.log(`Dominó Online (Multiplay) ouvindo na porta ${port}`);
+  console.log(`Dominó Online (PONTIPLAY) ouvindo na porta ${port}`);
 });

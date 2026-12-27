@@ -262,7 +262,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
 
       {/* nome da empresa, bem pequeno no cantinho */}
       <p className="absolute bottom-safe-offset-3 right-4 text-[11px] font-bold tracking-[0.22em] text-[#ffe9bd]/80 [text-shadow:0_1px_4px_rgba(0,0,0,.8)]">
-        Multiplay
+        PONTIPLAY
       </p>
     </div>
   );
