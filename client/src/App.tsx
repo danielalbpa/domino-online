@@ -1663,7 +1663,16 @@ function Game({
     for (const arm of ["N", "E", "S", "W"] as ArmId[]) {
       const ghost = ghosts[arm];
       if (ghost) centers[arm] = { x: ghost.x, y: ghost.y };
-      else if (layout) centers[arm] = layout.ends[arm];
+      else if (layout && ghostTile && view.center) {
+        // Sem fantasma (não coube encostado), o alvo de arrastar só
+        // existe se a pedra realmente encaixa naquela ponta.
+        const armTiles = view.arms[arm];
+        const endValue = armTiles.length
+          ? armTiles[armTiles.length - 1].b
+          : view.center[0];
+        if (ghostTile[0] === endValue || ghostTile[1] === endValue)
+          centers[arm] = layout.ends[arm];
+      }
     }
     zoneCenters.current = centers;
   }
@@ -1848,7 +1857,38 @@ function Game({
                     (view.center
                       ? (["N", "E", "S", "W"] as ArmId[]).map((arm) => {
                           const ghost = ghosts[arm];
-                          if (!ghost) return null;
+                          if (!ghost) {
+                            // A pedra encaixa mas o fantasma não coube
+                            // encostado sem embolar: alvo discreto na
+                            // ponta, sem desenhar pedra em lugar errado.
+                            if (!selectedTile || !view.center || !layout)
+                              return null;
+                            const armTiles = view.arms[arm];
+                            const endValue = armTiles.length
+                              ? armTiles[armTiles.length - 1].b
+                              : view.center[0];
+                            if (
+                              selectedTile[0] !== endValue &&
+                              selectedTile[1] !== endValue
+                            )
+                              return null;
+                            return (
+                              <button
+                                key={arm}
+                                type="button"
+                                aria-label={`Jogar na ${ARM_LABEL[arm]}`}
+                                onClick={() => tryPlay(selectedTile, arm)}
+                                className="absolute z-10 flex items-center justify-center rounded-full border-2 border-dashed border-[#39ff6e]/90 bg-[#35d05a]/20"
+                                style={{
+                                  left: layout.ends[arm].x,
+                                  top: layout.ends[arm].y,
+                                  width: 44,
+                                  height: 44,
+                                  transform: "translate(-50%, -50%)",
+                                }}
+                              />
+                            );
+                          }
                           const active = drag?.hover === arm;
                           return (
                             <button

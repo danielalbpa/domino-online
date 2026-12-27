@@ -523,7 +523,23 @@ function computeLayout(
   // abaixo) quando a mesa não cabe. Assim a pedra fica grande por
   // mais tempo, o zoom afasta devagar e o destino verde encosta na
   // ponta praticamente na mesma escala das pedras da mesa.
+  const LtTarget = Lt;
   if (prevL && !resized) Lt = Math.min(prevL, Math.max(Lt, prevL * 0.99));
+  // Continuação exata: se a mesa atual (mesmo tamanho, mesmas dobras)
+  // comporta a pedra nova encostada na ponta, esse é o layout final —
+  // nenhuma pedra já baixada se mexe e o zoom não encolhe. É isso que
+  // faz o destino verde, calculado sobre a mesa que está na tela,
+  // coincidir com onde a pedra realmente cai. Só vale enquanto o
+  // tamanho atual está perto do alvo do zoom; muito acima dele os
+  // braços batem no canto da tábua e o destino some, então a busca
+  // abaixo encolhe/redobra como antes.
+  if (prev && prevL && !resized && prevL <= Math.max(LtTarget * 1.12, 30)) {
+    const exact =
+      buildLayout(center, arms, bw, bh, prevL, dirs0, true, true) ??
+      buildLayout(center, arms, bw, bh, prevL, dirs0, true, false) ??
+      buildLayout(center, arms, bw, bh, prevL, dirs0, false, false);
+    if (exact) return exact;
+  }
   const Ls: number[] = [];
   for (let a = 0; a < 80; a++) {
     const L = Lt * Math.pow(0.965, a);
@@ -711,11 +727,14 @@ export interface Ghost {
   b: number;
 }
 
-// Onde a pedra escolhida cai se for jogada neste braço: roda o mesmo
-// layout da próxima jogada (mesmo zoom, mesma dobra, carroça
-// atravessada) sem confirmar nada. Encosta ponta com ponta na ponta
-// aberta — ou no lado livre da carroça do meio — sem vão e sem
-// sobrepor pedra que já está na mesa.
+// Onde a pedra escolhida cai se for jogada neste braço. O fantasma é
+// calculado sobre a mesa que está NA TELA (mesmo tamanho de pedra,
+// mesmas dobras guardadas): a pedra nova encosta ponta com ponta na
+// ponta aberta — ou no lado livre da carroça do meio — sem vão, sem
+// sobrepor pedra já jogada e dentro da tábua. Como o layout da jogada
+// prefere a continuação exata (ver computeLayout), a pedra cai
+// exatamente onde o fantasma está. Pedra que não encaixa na ponta não
+// ganha destino nenhum.
 export function ghostPlacement(
   center: Tile,
   arms: Record<ArmId, Placed[]>,
@@ -726,12 +745,230 @@ export function ghostPlacement(
 ): Ghost | null {
   const last = arms[arm][arms[arm].length - 1];
   const endValue = last ? last.b : center[0];
+  if (tile[0] !== endValue && tile[1] !== endValue) return null;
   const placed: Placed =
     tile[0] === endValue
       ? { a: tile[0], b: tile[1] }
-      : tile[1] === endValue
-        ? { a: tile[1], b: tile[0] }
-        : { a: tile[0], b: tile[1] };
+      : { a: tile[1], b: tile[0] };
+  const idx = arms[arm].length;
+  const dbl = placed.a === placed.b;
+
+  const toGhost = (c: Cand, length: number): Ghost => ({
+    x: c.cx,
+    y: c.cy,
+    w: c.w,
+    h: c.h,
+    angle: placementAngle({
+      arm,
+      idx,
+      a: placed.a,
+      b: placed.b,
+      dir:
+        c.dir[0] === 1
+          ? "right"
+          : c.dir[0] === -1
+            ? "left"
+            : c.dir[1] === 1
+              ? "down"
+              : "up",
+      x: c.x,
+      y: c.y,
+      w: c.w,
+      h: c.h,
+    }),
+    length,
+    a: placed.a,
+    b: placed.b,
+  });
+
+  if (stablePrev && stablePrev.bw === bw && stablePrev.bh === bh) {
+    const L = stablePrev.L;
+    const W = L / 2;
+    const cx = bw / 2;
+    const cy = bh / 2;
+    const rects = Object.values(stablePrev.map);
+    const endRect = last
+      ? stablePrev.map[`${arm}:${idx - 1}`]
+      : stablePrev.map["center:-1"];
+    if (endRect) {
+      const horiz = arm === "W" || arm === "E";
+      const lastDbl = last ? last.a === last.b : false;
+      const state: ArmState = {
+        center: [endRect.x + endRect.w / 2, endRect.y + endRect.h / 2],
+        dir: last
+          ? ([...DIR_VEC[stableDirs[arm][idx - 1] ?? ARM_DIR[arm]]] as [
+              number,
+              number,
+            ])
+          : ([...DIR_VEC[ARM_DIR[arm]]] as [number, number]),
+        along: last ? (lastDbl ? W : L) : horiz ? L : W,
+        across: last ? (lastDbl ? L : W) : horiz ? W : L,
+        rect: endRect,
+        prevDbl: lastDbl,
+      };
+      const quadrantOk = (c: Rect): boolean => {
+        if (arm === "E") return c.x >= cx + W * 0.7 && c.y + c.h <= cy + L / 2 + 1;
+        if (arm === "W") return c.x + c.w <= cx - W * 0.7 && c.y >= cy - L / 2 - 1;
+        if (arm === "N") return c.x + c.w <= cx + L / 2 + 1 && c.y + c.h <= cy - W * 0.35;
+        return c.x >= cx - L / 2 - 1 && c.y >= cy + W * 0.35;
+      };
+      const fitsAt = (
+        c: Cand,
+        len: number,
+        extra: Rect[],
+        mode: "strict" | "relaxed" = "strict",
+      ): boolean => {
+        if (c.x < 3 || c.y < 3 || c.x + c.w > bw - 3 || c.y + c.h > bh - 3)
+          return false;
+        if (mode === "strict" && !quadrantOk(c)) return false;
+        const gap = Math.max(1.5, len * 0.045);
+        const clear = Math.max(2.5, len * 0.1);
+        for (const o of [...rects, ...extra]) {
+          if (o === endRect) continue;
+          const nearCenter = o.arm === "center" || o.idx === 0 || c.idx === 0;
+          const pad =
+            mode === "relaxed" ? 0.5 : nearCenter ? gap * 0.9 : clear;
+          if (
+            c.x < o.x + o.w + pad &&
+            c.x + c.w > o.x - pad &&
+            c.y < o.y + o.h + pad &&
+            c.y + c.h > o.y - pad
+          )
+            return false;
+        }
+        return true;
+      };
+      const makeCand = (
+        st: ArmState,
+        d: [number, number],
+        isTurn: boolean,
+        len: number,
+        asDbl: boolean = dbl,
+      ): Cand => {
+        const w2 = len / 2;
+        const along = asDbl ? w2 : len;
+        const across = asDbl ? len : w2;
+        const gap = Math.max(1.5, L * 0.045);
+        const centerPos: [number, number] = !isTurn
+          ? [
+              st.center[0] + d[0] * (st.along / 2 + gap + along / 2),
+              st.center[1] + d[1] * (st.along / 2 + gap + along / 2),
+            ]
+          : [
+              st.center[0] +
+                st.dir[0] * (st.along / 2 - W / 2) +
+                d[0] * (st.across / 2 + gap + along / 2),
+              st.center[1] +
+                st.dir[1] * (st.along / 2 - W / 2) +
+                d[1] * (st.across / 2 + gap + along / 2),
+            ];
+        const w = d[0] !== 0 ? along : across;
+        const h = d[0] !== 0 ? across : along;
+        return {
+          arm,
+          idx,
+          cx: centerPos[0],
+          cy: centerPos[1],
+          x: centerPos[0] - w / 2,
+          y: centerPos[1] - h / 2,
+          w,
+          h,
+          dir: d,
+          along,
+          across,
+        };
+      };
+      const left: [number, number] = [state.dir[1], -state.dir[0]];
+      // Mesma ordem de tentativa do layout da jogada: reto primeiro,
+      // dobra à esquerda depois; dobra não cai em carroça nem logo
+      // depois dela; se os dois cabem, prefere o que deixa saída pra
+      // próxima pedra.
+      for (const factor of [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58]) {
+        const len = L * factor;
+        const cs = makeCand(state, state.dir, false, len);
+        const ct = makeCand(state, left, true, len);
+        let order = [cs, ct];
+        if (idx === 0 || dbl || state.prevDbl) order = [cs, ct].slice(0, 1).concat(ct);
+        else if (fitsAt(cs, len, []) && fitsAt(ct, len, [])) {
+          const look = (cand: Cand): number => {
+            const ns: ArmState = {
+              center: [cand.cx, cand.cy],
+              dir: cand.dir,
+              along: cand.along,
+              across: cand.across,
+              rect: cand,
+              prevDbl: dbl,
+            };
+            const l2: [number, number] = [cand.dir[1], -cand.dir[0]];
+            const n1 = makeCand(ns, cand.dir, false, len, false);
+            const n2 = makeCand(ns, l2, true, len, false);
+            return fitsAt(n1, len, [cand]) || fitsAt(n2, len, [cand]) ? 1 : 0;
+          };
+          if (look(ct) > look(cs)) order = [ct, cs];
+        }
+        // Antes de encolher o fantasma, aceita encostar no tamanho da
+        // mesa mesmo cruzando um pouquinho o quadrante do braço ou
+        // chegando perto de outra fileira — continua encostado na
+        // ponta, dentro da tábua e sem sobrepor pedra jogada.
+        for (const mode of ["strict", "relaxed"] as const)
+          for (const cand of order)
+            if (fitsAt(cand, len, [], mode)) return toGhost(cand, len);
+      }
+      // Nem menorzinha encosta sem embolar no desenho atual: tenta o
+      // layout da próxima jogada (que encolhe/redobra pra caber), mas
+      // só mostra se, sobre a mesa da tela, ele também ficar
+      // encostado na ponta e sem sobrepor pedra jogada. Senão, nenhum
+      // destino — nunca um flutuando ou embolado.
+      const hypo: Record<ArmId, Placed[]> = {
+        N: arms.N,
+        E: arms.E,
+        S: arms.S,
+        W: arms.W,
+      };
+      hypo[arm] = [...arms[arm], placed];
+      const best = computeLayout(center, hypo, bw, bh, stableDirs, stablePrev, arm);
+      const hp = best?.placements.find((q) => q.arm === arm && q.idx === idx);
+      if (best && hp) {
+        const dx = Math.max(
+          0,
+          Math.max(hp.x - (endRect.x + endRect.w), endRect.x - (hp.x + hp.w)),
+        );
+        const dy = Math.max(
+          0,
+          Math.max(hp.y - (endRect.y + endRect.h), endRect.y - (hp.y + hp.h)),
+        );
+        const overlapsNow = rects.some(
+          (o) =>
+            hp.x < o.x + o.w - 0.5 &&
+            hp.x + hp.w > o.x + 0.5 &&
+            hp.y < o.y + o.h - 0.5 &&
+            hp.y + hp.h > o.y + 0.5,
+        );
+        if (
+          !overlapsNow &&
+          Math.hypot(dx, dy) <= 5 &&
+          hp.x >= 0 &&
+          hp.y >= 0 &&
+          hp.x + hp.w <= bw &&
+          hp.y + hp.h <= bh
+        )
+          return {
+            x: hp.x + hp.w / 2,
+            y: hp.y + hp.h / 2,
+            w: hp.w,
+            h: hp.h,
+            angle: placementAngle(hp),
+            length: best.L,
+            a: hp.a,
+            b: hp.b,
+          };
+      }
+      return null;
+    }
+  }
+
+  // Sem mesa estável guardada (primeira renderização): conta do
+  // layout hipotético, como antes.
   const hypo: Record<ArmId, Placed[]> = {
     N: arms.N,
     E: arms.E,
@@ -741,9 +978,7 @@ export function ghostPlacement(
   hypo[arm] = [...arms[arm], placed];
   const best = computeLayout(center, hypo, bw, bh, stableDirs, stablePrev, arm);
   if (!best) return null;
-  const p = best.placements.find(
-    (q) => q.arm === arm && q.idx === arms[arm].length,
-  );
+  const p = best.placements.find((q) => q.arm === arm && q.idx === idx);
   if (!p) return null;
   return {
     x: p.x + p.w / 2,
