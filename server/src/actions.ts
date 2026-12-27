@@ -1,4 +1,12 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
+import {
+  createSession,
+  deleteSession,
+  googleConfigured,
+  loginAccount,
+  migrateGuestIdentity,
+  registerAccount,
+} from "./auth";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import * as schema from "./schema";
 import {
@@ -55,6 +63,7 @@ const viewSchema = z.object({
     z.object({
       kind: z.enum(["empty", "human", "bot"]),
       name: z.string(),
+      avatarUrl: z.string().nullable(),
       isMe: z.boolean(),
     }),
   ),
@@ -90,15 +99,23 @@ const viewSchema = z.object({
 });
 type View = z.infer<typeof viewSchema>;
 
-function caller(ctx: Ctx, suppliedId?: string): { id: string; name: string | null } {
-  const viewer = ctx.viewer;
-  if (viewer?.source === "peer") return { id: `muse:${viewer.museId}`, name: viewer.name ?? null };
-  if (viewer?.source === "local") {
-    if (viewer.onBehalfOf)
-      return { id: `muse:${viewer.onBehalfOf.museId}`, name: viewer.onBehalfOf.name ?? null };
-    return { id: `owner:${viewer.ownerUserId}`, name: null };
-  }
-  return { id: `guest:${suppliedId && suppliedId.length >= 8 ? suppliedId : "anon"}`, name: null };
+function caller(
+  ctx: Ctx,
+  suppliedId?: string,
+): { id: string; name: string | null; avatarUrl: string | null } {
+  // Logado: a identidade é a conta (fichas/salas ligadas a ela, mesma conta
+  // em dois aparelhos = mesmo jogador). Visitante: token do aparelho.
+  if (ctx.account)
+    return {
+      id: `acct:${ctx.account.id}`,
+      name: ctx.account.displayName,
+      avatarUrl: ctx.account.avatarUrl,
+    };
+  return {
+    id: `guest:${suppliedId && suppliedId.length >= 8 ? suppliedId : "anon"}`,
+    name: null,
+    avatarUrl: null,
+  };
 }
 
 function cleanName(raw: string | undefined, fallback: string | null): string {
@@ -127,7 +144,12 @@ function toView(st: RoomState, playerId: string): View {
     phase: st.phase,
     hostSeat: st.hostSeat,
     mySeat,
-    seats: st.seats.map((s, i) => ({ kind: s.kind, name: s.name, isMe: i === mySeat })),
+    seats: st.seats.map((s, i) => ({
+      kind: s.kind,
+      name: s.name,
+      avatarUrl: s.avatarUrl ?? null,
+      isMe: i === mySeat,
+    })),
     scores: st.scores,
     handNumber: st.handNumber,
     myHand: myHand.map((t) => [t[0], t[1]] as Tile),
@@ -362,7 +384,96 @@ const playerIdField = z.string().max(80).optional();
 const nameField = z.string().trim().max(24).optional();
 const codeField = z.string().trim().min(4).max(8);
 
+const accountSchema = z.object({
+  username: z.string(),
+  displayName: z.string(),
+  avatarUrl: z.string().nullable(),
+  email: z.string().nullable(),
+  google: z.boolean(),
+});
+
+function publicAccount(account: {
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  email: string | null;
+  google: boolean;
+}) {
+  return {
+    username: account.username,
+    displayName: account.displayName,
+    avatarUrl: account.avatarUrl,
+    email: account.email,
+    google: account.google,
+  };
+}
+
 export const Actions = {
+  // ---- Conta: login/cadastro (Google é rota HTTP, ver index.ts) ----
+  authStatus: defineAction({
+    description: "Diz se há conta logada neste aparelho e se o login com Google está ligado.",
+    request: z.object({ playerId: playerIdField }),
+    response: z.object({
+      account: accountSchema.nullable(),
+      googleEnabled: z.boolean(),
+      chips: z.number(),
+    }),
+    async handler(ctx, args) {
+      const me = caller(ctx, args.playerId);
+      return {
+        account: ctx.account ? publicAccount(ctx.account) : null,
+        googleEnabled: googleConfigured(),
+        chips: await ensureWallet(ctx, me.id),
+      };
+    },
+  }),
+
+  register: defineAction({
+    description: "Cria conta com nome de usuário e senha e já entra logado.",
+    request: z.object({
+      playerId: playerIdField,
+      username: z.string().max(40),
+      password: z.string().max(200),
+      name: nameField,
+    }),
+    response: z.object({ token: z.string(), account: accountSchema, chips: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const account = await registerAccount(db, args.username, args.password, args.name);
+      const chips = await migrateGuestIdentity(db, args.playerId, account.id);
+      const token = await createSession(db, account.id);
+      return { token, account: publicAccount(account), chips };
+    },
+  }),
+
+  login: defineAction({
+    description: "Entra numa conta existente com nome de usuário e senha.",
+    request: z.object({
+      playerId: playerIdField,
+      username: z.string().max(40),
+      password: z.string().max(200),
+    }),
+    response: z.object({ token: z.string(), account: accountSchema, chips: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const account = await loginAccount(db, args.username, args.password);
+      const chips = await migrateGuestIdentity(db, args.playerId, account.id);
+      const token = await createSession(db, account.id);
+      return { token, account: publicAccount(account), chips };
+    },
+  }),
+
+  logout: defineAction({
+    description: "Sai da conta neste aparelho (a conta e as fichas continuam guardadas).",
+    request: z.object({ playerId: playerIdField }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      await deleteSession(db, ctx.sessionToken);
+      return { ok: true };
+    },
+  }),
+
   getProfile: defineAction({
     description: "Retorna o nome do perfil de quem abriu e as salas onde a pessoa está sentada.",
     request: z.object({ playerId: playerIdField }),
@@ -433,7 +544,7 @@ export const Actions = {
         const code = makeCode();
         const existing = await loadRoom(ctx, code);
         if (existing) continue;
-        const st = newRoom(code, args.mode, args.target, args.fillBots, { playerId: me.id, name }, Date.now());
+        const st = newRoom(code, args.mode, args.target, args.fillBots, { playerId: me.id, name, avatarUrl: me.avatarUrl }, Date.now());
         if (args.quickStart) {
           fillBots(st);
           startHand(st, Date.now());
@@ -471,6 +582,7 @@ export const Actions = {
         if (already >= 0) {
           const seat = st.seats[already];
           if (seat && args.name?.trim()) seat.name = name;
+          if (seat && me.avatarUrl) seat.avatarUrl = me.avatarUrl;
           return { changed: true, result: toView(st, me.id) };
         }
         if (st.stake)
@@ -482,7 +594,7 @@ export const Actions = {
           // Mesa cheia: entra de espectador.
           return { changed: false, result: toView(st, me.id) };
         }
-        st.seats[idx] = { kind: "human", playerId: me.id, name };
+        st.seats[idx] = { kind: "human", playerId: me.id, name, avatarUrl: me.avatarUrl };
         return { changed: true, result: toView(st, me.id) };
       });
       if (view.mySeat !== null) await syncMember(ctx, row.id, me.id, view.mySeat, name);
@@ -915,16 +1027,39 @@ export const Actions = {
           continue;
         }
         const host = waitingRows[0] as (typeof waitingRows)[number];
+        // Foto de quem entrou logado (conta Google) vai pro crachá.
+        const acctIds = waitingRows
+          .map((r) => r.playerId)
+          .filter((id) => id.startsWith("acct:"))
+          .map((id) => Number(id.slice(5)))
+          .filter((id) => Number.isInteger(id));
+        const avatarByPlayer = new Map<string, string | null>();
+        if (acctIds.length > 0) {
+          const acctRows = await db
+            .select()
+            .from(schema.accounts)
+            .where(inArray(schema.accounts.id, acctIds));
+          for (const a of acctRows) avatarByPlayer.set(`acct:${a.id}`, a.avatarUrl ?? null);
+        }
         const st = newRoom(
           code,
           args.mode,
           target,
           false,
-          { playerId: host.playerId, name: host.name },
+          {
+            playerId: host.playerId,
+            name: host.name,
+            avatarUrl: avatarByPlayer.get(host.playerId) ?? null,
+          },
           Date.now(),
         );
         waitingRows.forEach((row, seat) => {
-          st.seats[seat] = { kind: "human", playerId: row.playerId, name: row.name };
+          st.seats[seat] = {
+            kind: "human",
+            playerId: row.playerId,
+            name: row.name,
+            avatarUrl: avatarByPlayer.get(row.playerId) ?? null,
+          };
         });
         startHand(st, Date.now());
         const inserted = await db
@@ -1077,7 +1212,7 @@ export const Actions = {
       if (!row) {
         const st = newRoom(
           code, args.mode, 200, true,
-          { playerId: me.id, name }, Date.now(), args.stake, args.tableIndex,
+          { playerId: me.id, name, avatarUrl: me.avatarUrl }, Date.now(), args.stake, args.tableIndex,
         );
         // A primeira cadeira nasce com quem criou; a cobrança vem logo abaixo
         // e, se faltar ficha, a cadeira é liberada.
@@ -1138,6 +1273,7 @@ export const Actions = {
         if (already >= 0) {
           const seat = st.seats[already];
           if (seat && args.name?.trim()) seat.name = name;
+          if (seat && me.avatarUrl) seat.avatarUrl = me.avatarUrl;
           return { changed: true, result: toView(st, me.id) };
         }
         let idx = -1;
@@ -1147,7 +1283,7 @@ export const Actions = {
           // Mesa cheia ou partida rolando: entra de espectador, sem cobrar.
           return { changed: false, result: toView(st, me.id) };
         }
-        st.seats[idx] = { kind: "human", playerId: me.id, name };
+        st.seats[idx] = { kind: "human", playerId: me.id, name, avatarUrl: me.avatarUrl };
         if (!st.seats.some((s, i) => i !== idx && s.kind === "human"))
           st.hostSeat = idx;
         newlySeated = true;

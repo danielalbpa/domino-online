@@ -12,6 +12,17 @@ services:
       - key: NODE_VERSION
         value: "22"
       # Banco SQLite em arquivo. No plano grátis o disco é efêmero:
-      # salas e fichas podem zerar quando o serviço reinicia ou faz deploy.
+      # salas, contas e fichas podem zerar quando o serviço reinicia
+      # ou faz deploy.
       - key: DATABASE_PATH
         value: /tmp/domino-online.db
+      # "Entrar com Google" (opcional): credencial OAuth criada no Google
+      # Cloud (passo a passo no README). sync: false = o Render pede os
+      # valores no painel, eles NÃO ficam no repositório. Sem elas, o
+      # botão do Google nem aparece; login/cadastro normal funciona.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://domino-online-h5t1.onrender.com/auth/google/callback

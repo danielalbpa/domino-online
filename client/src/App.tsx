@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { OneScreen, SafeAreaTopScrim, useSpaceViewer } from "./sdk-shim";
-import { api, type ApiResponse } from "./api";
+import { api, SESSION_KEY, type ApiResponse } from "./api";
 
 import {
   TileBack,
@@ -78,6 +78,42 @@ export function App() {
     return () => clearTimeout(t);
   }, [notice]);
 
+  // Retorno do "Entrar com Google": o servidor devolve o token de sessão no
+  // fragmento da URL. Guarda no aparelho e limpa a URL na hora.
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const session = hash.get("session");
+    const authError = hash.get("authError");
+    if (session) {
+      localStorage.setItem(SESSION_KEY, session);
+      window.history.replaceState(null, "", window.location.pathname);
+      void queryClient.invalidateQueries({ queryKey: ["auth"] });
+      void queryClient.invalidateQueries({ queryKey: ["profile"] });
+      setNotice("Entrou com Google! Conta e fichas ligadas a você.");
+    } else if (authError) {
+      window.history.replaceState(null, "", window.location.pathname);
+      setNotice(authError);
+    }
+  }, [queryClient]);
+
+  const auth = useQuery({
+    queryKey: ["auth", playerId],
+    queryFn: () => api.authStatus({ playerId }),
+    enabled: !code,
+  });
+  const account = auth.data?.account ?? null;
+
+  // Logou (inclusive voltando do Google): o nome na mesa vem da conta.
+  const lastAccountRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (account && lastAccountRef.current !== account.username) {
+      lastAccountRef.current = account.username;
+      setName(account.displayName);
+      localStorage.setItem("domino-name", account.displayName);
+    }
+    if (!account) lastAccountRef.current = null;
+  }, [account]);
+
   const profile = useQuery({
     queryKey: ["profile", playerId],
     queryFn: () => api.getProfile({ playerId }),
@@ -144,6 +180,12 @@ export function App() {
             localStorage.setItem("domino-name", n);
           }}
           viewerName={viewer?.you?.name ?? profile.data?.viewerName ?? null}
+          account={account}
+          googleEnabled={auth.data?.googleEnabled ?? false}
+          onAuthChange={() => {
+            void queryClient.invalidateQueries({ queryKey: ["auth"] });
+            void queryClient.invalidateQueries({ queryKey: ["profile"] });
+          }}
           chips={profile.data?.chips ?? null}
           rooms={profile.data?.rooms ?? []}
           onEnter={applyView}
@@ -226,11 +268,235 @@ function RulesModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+function ContaScreen({
+  playerId,
+  account,
+  googleEnabled,
+  chips,
+  onAuthChange,
+  onNotice,
+  onDone,
+}: {
+  playerId: string;
+  account: ApiResponse<typeof api, "authStatus">["account"];
+  googleEnabled: boolean;
+  chips: number | null;
+  onAuthChange: () => void;
+  onNotice: (msg: string) => void;
+  onDone: () => void;
+}) {
+  const [tab, setTab] = useState<"entrar" | "criar">("entrar");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+
+  const submit = useMutation({
+    mutationFn: () =>
+      tab === "criar"
+        ? api.register({ playerId, username: username.trim(), password })
+        : api.login({ playerId, username: username.trim(), password }),
+    onSuccess: (result) => {
+      localStorage.setItem(SESSION_KEY, result.token);
+      setPassword("");
+      setError("");
+      onAuthChange();
+      onNotice(
+        tab === "criar"
+          ? `Conta criada, ${result.account.displayName}! Suas ${result.chips} fichas ficaram guardadas nela.`
+          : `Bem-vindo de volta, ${result.account.displayName}! Você tem ${result.chips} fichas.`,
+      );
+      onDone();
+    },
+    onError: (e) => {
+      sounds.error();
+      setError(e instanceof Error ? e.message : "Não deu agora. Tenta de novo.");
+    },
+  });
+
+  const logout = useMutation({
+    mutationFn: () => api.logout({ playerId }),
+    onSettled: () => {
+      localStorage.removeItem(SESSION_KEY);
+      onAuthChange();
+      onNotice("Você saiu da conta. Pode continuar jogando como visitante.");
+      onDone();
+    },
+  });
+
+  if (account) {
+    return (
+      <>
+        <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">MINHA CONTA</h2>
+        <div className="mt-3 flex items-center gap-3 rounded-3xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-3">
+          {account.avatarUrl ? (
+            <img
+              src={account.avatarUrl}
+              alt=""
+              className="h-14 w-14 shrink-0 rounded-full border-2 border-[var(--brass)] object-cover"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <span
+              className="font-display flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--brass)] text-2xl text-[#2b1708]"
+              aria-hidden="true"
+            >
+              {account.displayName.slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <span className="min-w-0">
+            <span className="block truncate text-lg font-extrabold">{account.displayName}</span>
+            <span className="block text-sm font-semibold text-[var(--dim)]">
+              @{account.username}
+              {account.google ? " · entrou com Google" : ""}
+              {account.email ? ` · ${account.email}` : ""}
+            </span>
+            <span className="block text-sm font-bold text-[var(--brass)]">
+              {chips !== null ? `${chips} fichas de brincadeira na conta` : "Fichas guardadas na conta"}
+            </span>
+          </span>
+        </div>
+        <p className="mt-3 text-sm font-semibold text-[var(--dim)]">
+          Seu nome e suas fichas ficam ligados à conta: entra com ela em outro
+          aparelho e continua de onde parou.
+        </p>
+        <button
+          type="button"
+          disabled={logout.isPending}
+          onClick={() => logout.mutate()}
+          className="font-display mt-5 w-full rounded-3xl bg-[var(--barrel)] py-3.5 text-lg text-[#ffe9bd] shadow-[0_5px_0_rgba(0,0,0,.45)] transition active:translate-y-1 active:shadow-none disabled:opacity-60"
+        >
+          Sair da conta
+        </button>
+      </>
+    );
+  }
+
+  const inputClass =
+    "mt-1 w-full rounded-2xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-3 text-lg font-bold outline-none placeholder:font-semibold placeholder:text-[#a98a5f] focus:border-[var(--brass)]";
+
+  return (
+    <>
+      <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">LOGIN / CADASTRO</h2>
+      <p className="text-sm font-bold text-[var(--dim)]">
+        Com conta, seu nome e suas fichas ficam guardados e valem em qualquer
+        aparelho. Sem conta também joga, como visitante.
+      </p>
+
+      <div className="mt-4 grid grid-cols-2 gap-2" role="tablist" aria-label="Entrar ou criar conta">
+        {(
+          [
+            { id: "entrar", label: "Entrar" },
+            { id: "criar", label: "Criar conta" },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => {
+              setTab(t.id);
+              setError("");
+            }}
+            className={`font-display rounded-2xl border px-2 py-3 text-center transition ${
+              tab === t.id
+                ? "border-[var(--accent)] bg-[#173d1e] shadow-[0_0_16px_rgba(53,208,90,.35)]"
+                : "border-[var(--border)] bg-[#2b1708]/85"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!submit.isPending) submit.mutate();
+        }}
+      >
+        <label className="mt-4 block text-sm font-bold text-[var(--dim)]" htmlFor="auth-username">
+          Nome de usuário
+        </label>
+        <input
+          id="auth-username"
+          name="username"
+          autoComplete="username"
+          autoCapitalize="none"
+          maxLength={20}
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="ex.: danielpontes"
+          className={inputClass}
+        />
+        <label className="mt-3 block text-sm font-bold text-[var(--dim)]" htmlFor="auth-password">
+          Senha
+        </label>
+        <input
+          id="auth-password"
+          name="password"
+          type="password"
+          autoComplete={tab === "criar" ? "new-password" : "current-password"}
+          maxLength={72}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={tab === "criar" ? "Pelo menos 6 caracteres" : "Sua senha"}
+          className={inputClass}
+        />
+        {error && (
+          <p role="alert" className="mt-3 rounded-2xl border border-[#ff7a3c]/60 bg-[#3a1408]/90 px-4 py-2.5 text-sm font-bold text-[#ffd9a8]">
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={submit.isPending || username.trim().length < 3 || password.length < 6}
+          className="font-display mt-5 w-full rounded-3xl bg-[var(--accent)] py-4 text-lg text-[var(--on-accent)] shadow-[0_6px_0_#1d7a36] transition active:translate-y-1 active:shadow-none disabled:opacity-50"
+        >
+          {submit.isPending
+            ? "Um instante…"
+            : tab === "criar"
+              ? "Criar conta e entrar"
+              : "Entrar"}
+        </button>
+      </form>
+
+      {googleEnabled && (
+        <>
+          <div className="mt-5 flex items-center gap-3" aria-hidden="true">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span className="text-xs font-extrabold text-[var(--dim)]">OU</span>
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
+          <a
+            href={`/auth/google?guest=${encodeURIComponent(playerId)}`}
+            className="font-display mt-4 flex w-full items-center justify-center gap-3 rounded-3xl bg-[#fff7e6] py-3.5 text-lg text-[#2b1708] shadow-[0_5px_0_rgba(0,0,0,.45)] transition active:translate-y-1 active:shadow-none"
+          >
+            <span
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-white font-sans text-lg font-extrabold shadow"
+              aria-hidden="true"
+            >
+              <span className="text-[#4285f4]">G</span>
+            </span>
+            Entrar com Google
+          </a>
+          <p className="mt-2 text-center text-xs font-semibold text-[var(--dim)]">
+            Usa seu nome e foto do Google no crachá da mesa.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
 function Home({
   playerId,
   name,
   setName,
   viewerName,
+  account,
+  googleEnabled,
+  onAuthChange,
   chips,
   rooms,
   onEnter,
@@ -241,6 +507,9 @@ function Home({
   name: string;
   setName: (n: string) => void;
   viewerName: string | null;
+  account: ApiResponse<typeof api, "authStatus">["account"];
+  googleEnabled: boolean;
+  onAuthChange: () => void;
   chips: number | null;
   rooms: ApiResponse<typeof api, "getProfile">["rooms"];
   onEnter: (view: View) => void;
@@ -248,7 +517,7 @@ function Home({
   onRules: () => void;
 }) {
   const [screen, setScreen] = useState<
-    "menu" | "multiplayer" | "online" | "robots" | "apostas"
+    "menu" | "multiplayer" | "online" | "robots" | "apostas" | "conta"
   >("menu");
   const [mode, setMode] = useState<Mode>("dupla");
   const [stakeMode, setStakeMode] = useState<"dupla" | "solo">("dupla");
@@ -464,25 +733,40 @@ function Home({
       </div>
 
       <div className="mt-3 flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-2">
-        <span
-          className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--brass)] text-lg text-[#2b1708]"
-          aria-hidden="true"
-        >
-          {(viewerName ?? displayName ?? "?").slice(0, 1).toUpperCase() || "?"}
-        </span>
+        {account?.avatarUrl ? (
+          <img
+            src={account.avatarUrl}
+            alt=""
+            className="h-11 w-11 shrink-0 rounded-full border-2 border-[var(--brass)] object-cover"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <span
+            className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--brass)] text-lg text-[#2b1708]"
+            aria-hidden="true"
+          >
+            {(account?.displayName ?? viewerName ?? displayName ?? "?").slice(0, 1).toUpperCase() || "?"}
+          </span>
+        )}
         <span className="min-w-0 flex-1">
-          <span className="block font-extrabold leading-tight">
-            {viewerName ? `Entrando com sua conta: ${viewerName}` : "Entrando como visitante"}
+          <span className="block truncate font-extrabold leading-tight">
+            {account
+              ? `Conta: ${account.displayName}`
+              : "Entrando como visitante"}
           </span>
           <span className="block text-xs font-semibold text-[var(--dim)]">
-            {viewerName
-              ? "Seu nome do perfil vai pro crachá da mesa — pode trocar embaixo."
-              : "Escolhe um nome pra sentar na mesa."}
+            {account
+              ? `@${account.username}${account.google ? " · Google" : ""} · fichas guardadas na conta`
+              : "Escolhe um nome pra sentar na mesa, ou entra na conta."}
           </span>
         </span>
-        <span className="font-display shrink-0 rounded-full bg-[var(--accent)] px-2.5 py-1 text-[11px] text-[var(--on-accent)]">
-          NA MESA
-        </span>
+        <button
+          type="button"
+          onClick={() => setScreen("conta")}
+          className="font-display shrink-0 rounded-full bg-[var(--accent)] px-3 py-1.5 text-[11px] text-[var(--on-accent)]"
+        >
+          {account ? "MINHA CONTA" : "LOGIN"}
+        </button>
       </div>
 
       <label className="mt-2 block text-sm font-bold text-[var(--dim)]" htmlFor="player-name">
@@ -540,6 +824,22 @@ function Home({
               Tião, Zé do Pião e Nego te esperando
             </span>
           </button>
+          <button
+            type="button"
+            onClick={() => setScreen("conta")}
+            className="font-display mt-2.5 w-full rounded-3xl border-2 border-[var(--border)] bg-[#2b1708]/90 px-5 py-2.5 text-left text-[#fff3d6] shadow-[0_5px_0_rgba(0,0,0,.45)] transition active:translate-y-1 active:shadow-none"
+          >
+            <span className="block text-lg">
+              {account ? "MINHA CONTA" : "LOGIN / CADASTRO"}
+            </span>
+            <span className="mt-0.5 block font-sans text-sm font-bold opacity-80">
+              {account
+                ? `@${account.username} · nome e fichas guardados`
+                : googleEnabled
+                  ? "Guarda nome e fichas · ou entra com Google"
+                  : "Guarda seu nome e suas fichas em qualquer aparelho"}
+            </span>
+          </button>
 
           {rooms.length > 0 && (
             <div className="mt-6">
@@ -567,6 +867,21 @@ function Home({
               </div>
             </div>
           )}
+        </>
+      )}
+
+      {screen === "conta" && (
+        <>
+          {backButton}
+          <ContaScreen
+            playerId={playerId}
+            account={account}
+            googleEnabled={googleEnabled}
+            chips={myChips}
+            onAuthChange={onAuthChange}
+            onNotice={onNotice}
+            onDone={() => setScreen("menu")}
+          />
         </>
       )}
 
@@ -1147,22 +1462,31 @@ function Lobby({
             key={i}
             className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[#2b1708]/85 px-4 py-3"
           >
-            <span
-              className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg text-[#1c1005]"
-              style={{
-                background:
-                  seat.kind === "empty"
-                    ? "#5a4630"
-                    : view.mode === "solo"
-                      ? "#e8b64c"
-                      : teamOf(i) === 0
-                        ? "#35d05a"
-                        : "#ff7a3c",
-              }}
-              aria-hidden="true"
-            >
-              {seat.kind === "empty" ? "?" : seat.name.slice(0, 1).toUpperCase()}
-            </span>
+            {seat.avatarUrl ? (
+              <img
+                src={seat.avatarUrl}
+                alt=""
+                className="h-11 w-11 shrink-0 rounded-full border-2 border-[var(--brass)] object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <span
+                className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg text-[#1c1005]"
+                style={{
+                  background:
+                    seat.kind === "empty"
+                      ? "#5a4630"
+                      : view.mode === "solo"
+                        ? "#e8b64c"
+                        : teamOf(i) === 0
+                          ? "#35d05a"
+                          : "#ff7a3c",
+                }}
+                aria-hidden="true"
+              >
+                {seat.kind === "empty" ? "?" : seat.name.slice(0, 1).toUpperCase()}
+              </span>
+            )}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-bold">
                 {seat.kind === "empty" ? "Cadeira vazia" : seat.name}
@@ -1338,7 +1662,18 @@ function SeatBadge({
           {Math.ceil(timeLeft / 1000)}
         </span>
       )}
-      <HatAvatar seat={seat} size={variant === "me" ? 38 : 34} />
+      {info.avatarUrl ? (
+        <img
+          src={info.avatarUrl}
+          alt=""
+          width={variant === "me" ? 38 : 34}
+          height={variant === "me" ? 38 : 34}
+          className="shrink-0 rounded-full border-2 border-[rgba(232,182,76,.85)] object-cover"
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        <HatAvatar seat={seat} size={variant === "me" ? 38 : 34} />
+      )}
       <span className="min-w-0">
         <span className="block text-[13px] font-extrabold leading-[1.05] [overflow-wrap:anywhere]">
           {displayName}

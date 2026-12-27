@@ -6,9 +6,13 @@ online, mesas de fichas **fictícias** (sem dinheiro de verdade, sem compra,
 sem saque, sem Pix), microfone só dentro da sala e a entrada animada com
 o nome **PONTIPLAY** no cantinho — tudo igual.
 
-Quem entra é visitante: escolhe o nome na mesa e o aparelho guarda um
-token pra reconhecer a pessoa nas próximas visitas (igual ao link de hoje).
-Não tem login do Google nesta etapa.
+Tem **login/cadastro** no menu (botão LOGIN / CADASTRO): conta com nome de
+usuário e senha, e **Entrar com Google** quando a credencial do Google
+estiver configurada (passo a passo abaixo). Logado, o nome na mesa e as
+fichas ficam ligados à **conta**, não ao aparelho — entra em outro celular
+e continua de onde parou. Quem não quer conta joga como visitante mesmo,
+escolhendo o nome na mesa. A senha é guardada só como hash forte com sal
+(scrypt), nunca em texto puro.
 
 ## ⚠️ O servidor dorme (plano grátis)
 
@@ -18,8 +22,9 @@ dorme. O **primeiro que entrar depois disso espera uns 50 segundos** o jogo
 seguida, com gente jogando, não espera nada.
 
 Outro efeito do plano grátis: o disco é temporário. Quando o servidor
-reinicia ou sai uma versão nova, **salas abertas e saldos de fichas podem
-zerar** (todo mundo volta pras 100 fichas iniciais). Pra mesa com os
+reinicia ou sai uma versão nova, **salas abertas, contas cadastradas e
+saldos de fichas podem zerar** (todo mundo volta pras 100 fichas iniciais
+e precisa criar a conta de novo). Pra mesa com os
 parceiros isso não atrapalha; se um dia o jogo crescer, dá pra ligar um
 banco Postgres de verdade (a variável `DATABASE_URL` já fica reservada pra
 isso, mas exige trocar o schema SQLite por Postgres no código).
@@ -62,6 +67,50 @@ Você precisa de duas contas gratuitas: **GitHub** (guarda o código) e
 Pronto. Daí pra frente, qualquer mudança que for enviada pro repositório no
 GitHub o Render publica sozinho.
 
+## Ligar o "Entrar com Google" (uma vez só)
+
+O login com nome/senha já funciona sem fazer nada. O botão **Entrar com
+Google** só aparece depois de criar uma credencial OAuth no Google e colar
+dois valores no Render. É grátis e não pede cartão:
+
+1. Entra em <https://console.cloud.google.com> com sua conta Google.
+2. No topo, clica no seletor de projeto → **Novo projeto**. Nome:
+   `domino-online` (ou outro qualquer). Clica em **Criar** e espera.
+3. Com o projeto selecionado, abre o menu ☰ → **APIs e serviços** →
+   **Tela de consentimento OAuth** (pode aparecer como "Google Auth
+   Platform" / "Branding").
+   - Tipo de usuário: **Externo** → **Criar**.
+   - Nome do app: `Dominó Online`. E-mail de suporte: o seu.
+   - Avança pelas telas sem mexer em escopos (só os básicos de perfil e
+     e-mail) até salvar.
+   - Em **Público-alvo / Audience**, clica em **Publicar app** (senão só
+     e-mails de teste conseguem entrar). Como só usa nome, foto e e-mail,
+     não precisa de verificação do Google.
+4. Menu ☰ → **APIs e serviços** → **Credenciais** → **+ Criar credenciais**
+   → **ID do cliente OAuth**.
+   - Tipo de aplicativo: **Aplicativo da Web**.
+   - Nome: `Dominó Online Render`.
+   - Em **URIs de redirecionamento autorizados**, clica em **Adicionar URI**
+     e cola exatamente:
+     `https://domino-online-h5t1.onrender.com/auth/google/callback`
+   - Clica em **Criar**. O Google mostra o **ID do cliente** e a
+     **Chave secreta do cliente** — guarda os dois (a chave é segredo, não
+     manda pra ninguém nem coloca no GitHub).
+5. No Render: abre o serviço `domino-online` → **Environment** →
+   **Add Environment Variable**, e cria as duas:
+   - `GOOGLE_CLIENT_ID` = o ID do cliente do passo 4
+   - `GOOGLE_CLIENT_SECRET` = a chave secreta do passo 4
+   - (Opcional, já vem no `render.yaml`:
+     `GOOGLE_REDIRECT_URI` = `https://domino-online-h5t1.onrender.com/auth/google/callback`.
+     Se um dia o endereço do jogo mudar, troca aqui **e** no Google Cloud.)
+6. Clica em **Save Changes** — o Render reinicia o serviço sozinho. Quando
+   voltar, o botão **Entrar com Google** aparece na tela de login.
+
+Quem entra com Google vira conta do jogo com nome e foto do perfil no
+crachá. Se o e-mail do Google já tiver conta nome/senha aqui, o Google é
+ligado **na mesma conta** (mesmas fichas, sem duplicar) e a senha continua
+funcionando.
+
 ## Apontar o APK pra nova URL
 
 O APK atual abre o link antigo. Pra ele abrir o endereço do Render:
@@ -99,12 +148,17 @@ Variáveis de ambiente:
 | `PORT`          | Porta do servidor (o Render define sozinho)        |
 | `DATABASE_PATH` | Arquivo do banco SQLite (padrão: `server/domino-online.db`) |
 | `DATABASE_URL`  | Reservada pra um Postgres futuro (ainda não usada) |
+| `GOOGLE_CLIENT_ID` | Credencial OAuth do Google (sem ela, sem botão do Google) |
+| `GOOGLE_CLIENT_SECRET` | Chave secreta da credencial OAuth (segredo!) |
+| `GOOGLE_REDIRECT_URI` | Volta do login Google (padrão: monta pelo endereço acessado) |
 
 ## Como o código está organizado
 
 - `client/` — a tela do jogo (React), igualzinha à aprovada.
 - `server/src/game.ts` — as regras da mesa.
 - `server/src/actions.ts` — salas, fila, fichas e sinalização da voz.
+- `server/src/auth.ts` — contas (cadastro/login com hash scrypt, sessões) e
+  o fluxo OAuth do Google.
 - `server/src/index.ts` — servidor Node standalone: serve a tela e as
   ações em `POST /actions`, com `/healthz` pro Render conferir se tá vivo.
 - `server/src/sdk.ts` e `client/src/sdk-shim.tsx` — substitutos locais do
@@ -115,9 +169,13 @@ Variáveis de ambiente:
 ## Limitações honestas
 
 - **Sono do plano grátis**: 15 min parado → primeiro a entrar espera ~50s.
-- **Disco temporário**: restart/deploy pode zerar salas e fichas.
+- **Disco temporário**: restart/deploy pode zerar salas, **contas e
+  fichas** — quem tinha conta precisa cadastrar de novo. Pra conta durar
+  pra sempre, um dia precisa de banco de verdade (Postgres).
 - **Microfone**: a voz vai direto de aparelho pra aparelho (WebRTC), o
   servidor só repassa a sinalização e nada fica gravado. Sem servidor de
   relay (TURN), algumas redes restritivas podem bloquear a voz — igual
   acontece hoje. Só dá pra confirmar testando com um parceiro na sala.
-- **Sem login Google** nesta etapa: visitante com nome editável na mesa.
+- **Google depende da credencial**: sem `GOOGLE_CLIENT_ID`/
+  `GOOGLE_CLIENT_SECRET` no Render, o botão "Entrar com Google" não aparece
+  (login/cadastro nome/senha funciona normalmente).

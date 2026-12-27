@@ -10,10 +10,16 @@ type Res<A> = A extends { response: z.ZodType<infer T> } ? T : never;
 export type ApiRequest<T, K extends keyof T> = Req<T[K]>;
 export type ApiResponse<T, K extends keyof T> = Res<T[K]>;
 
+export const SESSION_KEY = "domino-session";
+
 async function call(action: string, args: unknown): Promise<unknown> {
+  const session = localStorage.getItem(SESSION_KEY);
   const res = await fetch("/actions", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(session ? { "x-domino-session": session } : {}),
+    },
     body: JSON.stringify({ action, args: args ?? {} }),
   });
   const data = (await res.json().catch(() => ({}))) as any;

@@ -14,6 +14,8 @@ export interface Seat {
   kind: "empty" | "human" | "bot";
   playerId: string | null;
   name: string;
+  /** Foto do perfil (conta Google), quando houver. */
+  avatarUrl?: string | null;
 }
 export interface GameEvent {
   id: number;
@@ -101,7 +103,7 @@ export function newRoom(
   mode: Mode,
   target: number,
   fillBots: boolean,
-  host: { playerId: string; name: string },
+  host: { playerId: string; name: string; avatarUrl?: string | null },
   now: number,
   stake: number | null = null,
   tableIndex: number | null = null,
@@ -118,7 +120,7 @@ export function newRoom(
     phase: "lobby",
     hostSeat: 0,
     seats: [
-      { kind: "human", playerId: host.playerId, name: host.name },
+      { kind: "human", playerId: host.playerId, name: host.name, avatarUrl: host.avatarUrl ?? null },
       { kind: "empty", playerId: null, name: "" },
       { kind: "empty", playerId: null, name: "" },
       { kind: "empty", playerId: null, name: "" },

@@ -12,6 +12,17 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { Actions } from "./actions";
 import * as schema from "./schema";
 import type { Ctx } from "./sdk";
+import {
+  createSession,
+  exchangeGoogleCode,
+  googleAuthUrl,
+  googleConfigured,
+  googleRedirectUri,
+  migrateGuestIdentity,
+  resolveSession,
+  upsertGoogleAccount,
+} from "./auth";
+import { randomBytes } from "node:crypto";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const clientDist = join(here, "..", "..", "client", "dist");
@@ -78,14 +89,43 @@ sqlite.exec(`
   );
   CREATE INDEX IF NOT EXISTS voice_signals_room_to
     ON voice_signals (room_code, to_seat, id);
+  CREATE TABLE IF NOT EXISTS accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    username_key TEXT NOT NULL UNIQUE,
+    email TEXT,
+    email_key TEXT UNIQUE,
+    password_hash TEXT,
+    google_sub TEXT UNIQUE,
+    display_name TEXT NOT NULL,
+    avatar_url TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    account_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
 `);
 const db = drizzle(sqlite, { schema });
 
-const ctx: Ctx = {
-  db: () => db,
-  viewer: undefined,
-  invalidateQueries: () => {},
-};
+// Contexto por requisição: resolve a conta logada a partir do token de
+// sessão que o aparelho manda no cabeçalho. Sem token válido, visitante.
+async function makeCtx(req: any): Promise<Ctx> {
+  const header = req.headers["x-domino-session"];
+  const token = typeof header === "string" ? header : undefined;
+  const account = token ? await resolveSession(db, token) : null;
+  return {
+    db: () => db,
+    viewer: undefined,
+    account,
+    sessionToken: token,
+    invalidateQueries: () => {},
+  };
+}
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -132,7 +172,7 @@ async function handleAction(req: any, res: any) {
   }
   try {
     const args = def.request.parse(body.args ?? {});
-    const result = await def.handler(ctx, args);
+    const result = await def.handler(await makeCtx(req), args);
     sendJson(res, 200, result ?? {});
   } catch (error: any) {
     const message =
@@ -165,6 +205,63 @@ async function serveStatic(urlPath: string, res: any) {
   }
 }
 
+// ---- Entrar com Google (OAuth 2.0, authorization code) ----
+// Só existe com GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET no ambiente; sem elas
+// o botão nem aparece na tela e estas rotas devolvem pra home com aviso.
+// O token de sessão volta no fragmento da URL (#session=...), que não vai
+// pra log de servidor; a tela guarda no aparelho e limpa a URL.
+function redirectHome(res: any, fragment: string, extraHeaders: Record<string, string> = {}) {
+  res.writeHead(302, { location: `/#${fragment}`, ...extraHeaders });
+  res.end();
+}
+
+function handleGoogleStart(req: any, res: any, url: URL) {
+  if (!googleConfigured()) {
+    redirectHome(res, `authError=${encodeURIComponent("Entrar com Google ainda não foi ligado neste servidor.")}`);
+    return;
+  }
+  const state = randomBytes(24).toString("base64url");
+  const guest = (url.searchParams.get("guest") ?? "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 64);
+  const cookie = `domino-oauth=${state}.${guest}; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age=600${
+    googleRedirectUri(req).startsWith("https://") ? "; Secure" : ""
+  }`;
+  res.writeHead(302, {
+    location: googleAuthUrl(state, googleRedirectUri(req)),
+    "set-cookie": cookie,
+  });
+  res.end();
+}
+
+async function handleGoogleCallback(req: any, res: any, url: URL) {
+  const clearCookie = "domino-oauth=; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age=0";
+  try {
+    if (!googleConfigured()) throw new Error("Entrar com Google ainda não foi ligado neste servidor.");
+    if (url.searchParams.get("error"))
+      throw new Error("Login com Google cancelado. Pode jogar como visitante ou criar conta.");
+    const code = url.searchParams.get("code");
+    const state = url.searchParams.get("state") ?? "";
+    const cookieHeader = (req.headers.cookie as string | undefined) ?? "";
+    const cookie = cookieHeader
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith("domino-oauth="))
+      ?.slice("domino-oauth=".length);
+    const [cookieState, guest] = (cookie ?? "").split(".");
+    if (!code || !state || !cookieState || state !== cookieState)
+      throw new Error("O login com Google expirou no caminho. Tenta de novo.");
+    const profile = await exchangeGoogleCode(code, googleRedirectUri(req));
+    const account = await upsertGoogleAccount(db, profile);
+    await migrateGuestIdentity(db, guest || undefined, account.id);
+    const token = await createSession(db, account.id);
+    redirectHome(res, `session=${encodeURIComponent(token)}`, { "set-cookie": clearCookie });
+  } catch (error: any) {
+    const message = error instanceof Error ? error.message : "Não deu pra entrar com Google.";
+    redirectHome(res, `authError=${encodeURIComponent(message)}`, {
+      "set-cookie": clearCookie,
+    });
+  }
+}
+
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname === "/healthz") {
@@ -174,6 +271,14 @@ const server = createServer((req, res) => {
   }
   if (url.pathname === "/actions" && req.method === "POST") {
     void handleAction(req, res);
+    return;
+  }
+  if (url.pathname === "/auth/google" && req.method === "GET") {
+    handleGoogleStart(req, res, url);
+    return;
+  }
+  if (url.pathname === "/auth/google/callback" && req.method === "GET") {
+    void handleGoogleCallback(req, res, url);
     return;
   }
   if (req.method === "GET" || req.method === "HEAD") {

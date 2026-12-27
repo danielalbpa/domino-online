@@ -36,6 +36,13 @@
       "when": 1798326463506,
       "tag": "0005_voz_na_sala",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798328000000,
+      "tag": "0006_contas_e_login",
+      "breakpoints": true
     }
   ]
 }

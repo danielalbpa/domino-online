@@ -49,6 +49,32 @@ export const voiceSignals = sqliteTable("voice_signals", {
   createdAt: integer("created_at").notNull(),
 });
 
+// Contas do jogo (login/cadastro e Google). Senha só como hash scrypt com
+// sal; conta só do Google tem passwordHash nulo. usernameKey/emailKey são as
+// versões minúsculas, únicas sem diferenciar maiúsculas.
+export const accounts = sqliteTable("accounts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  username: text("username").notNull(),
+  usernameKey: text("username_key").notNull().unique(),
+  email: text("email"),
+  emailKey: text("email_key").unique(),
+  passwordHash: text("password_hash"),
+  googleSub: text("google_sub").unique(),
+  displayName: text("display_name").notNull(),
+  avatarUrl: text("avatar_url"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+// Sessões de login: no banco fica só o hash do token guardado no aparelho.
+export const sessions = sqliteTable("sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  tokenHash: text("token_hash").notNull().unique(),
+  accountId: integer("account_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
+
 export const roomMembers = sqliteTable("room_members", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   roomId: integer("room_id").notNull(),
