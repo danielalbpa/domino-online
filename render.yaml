@@ -11,11 +11,16 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # Banco SQLite em arquivo. No plano grátis o disco é efêmero:
-      # salas, contas e fichas podem zerar quando o serviço reinicia
-      # ou faz deploy.
+      # Banco SQLite em arquivo pras salas/fila/voz/visitante. No plano
+      # grátis o disco é efêmero: sala aberta pode cair num restart/deploy.
       - key: DATABASE_PATH
         value: /tmp/domino-online.db
+      # Banco durável de contas (Neon Postgres grátis): contas, sessões e
+      # fichas de conta sobrevivem a deploy/restart. sync: false = o valor
+      # (connection string, que é segredo) mora só no painel do Render,
+      # nunca no repositório. Sem ela, contas caem pro SQLite local antigo.
+      - key: DATABASE_URL
+        sync: false
       # "Entrar com Google" (opcional): credencial OAuth criada no Google
       # Cloud (passo a passo no README). sync: false = o Render pede os
       # valores no painel, eles NÃO ficam no repositório. Sem elas, o

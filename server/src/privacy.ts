@@ -118,12 +118,13 @@ const PRIVACY_BODY = `
   ou qualquer bem. Todo mundo começa com 100 fichas de brincadeira.</p>
 
   <h2>Onde os dados ficam</h2>
-  <p>Os dados ficam no servidor do jogo, hospedado no Render
-  (render.com), num banco de dados do próprio jogo. Um aviso honesto: o jogo
-  roda no plano gratuito do Render, cujo disco é temporário — quando o
-  servidor reinicia ou uma versão nova sobe, contas, salas abertas e saldos
-  de fichas podem ser apagados e você pode precisar criar a conta de novo.
-  Não guarde no jogo nada que você não possa perder.</p>
+  <p>O servidor do jogo fica hospedado no Render (render.com). Sua conta,
+  sua sessão de login e suas fichas ficam guardadas num banco de dados
+  separado (Neon, neon.com), justamente pra não sumirem quando o servidor
+  reinicia ou uma versão nova do jogo sobe. Um aviso honesto: as salas
+  abertas e a fila de jogadores ficam no servidor gratuito, cujo disco é
+  temporário — se ele reiniciar no meio de uma partida, a sala pode cair.
+  Sua conta e suas fichas, não.</p>
 
   <h2>O que não fazemos</h2>
   <ul>
@@ -133,13 +134,14 @@ const PRIVACY_BODY = `
     <li>Não pedimos dados de pagamento, porque o jogo não vende nada.</li>
   </ul>
   <p>Os únicos serviços envolvidos são o Google (só se você escolher entrar
-  com ele, nos termos da política de privacidade do Google) e o Render (a
-  hospedagem do servidor).</p>
+  com ele, nos termos da política de privacidade do Google), o Render (a
+  hospedagem do servidor) e o Neon (o banco onde conta e fichas ficam
+  guardadas).</p>
 
   <h2>Apagar sua conta e seus dados</h2>
-  <p>Você pode sair da conta a qualquer momento no menu do jogo. Como o
-  servidor gratuito pode apagar os dados num reinício, contas também somem
-  sozinhas de tempos em tempos. Pra pedir a exclusão dos seus dados ou tirar
+  <p>Você pode sair da conta a qualquer momento no menu do jogo; a conta
+  continua guardada pra você voltar quando quiser. Pra pedir a exclusão dos
+  seus dados ou tirar
   qualquer dúvida sobre esta política, fale com a responsável pelo jogo,
   <strong>PONTIPLAY</strong>, pelo repositório do projeto:
   <a href="https://github.com/danielalbpa/domino-online">github.com/danielalbpa/domino-online</a>.</p>
@@ -162,8 +164,9 @@ const TERMS_BODY = `
     pessoa pra se passar por ela na mesa.</li>
     <li>Na voz da sala e nos nomes da mesa, nada de ofensa, assédio ou
     conteúdo ilegal. Quem abusar pode ser retirado do jogo.</li>
-    <li>O jogo roda num servidor gratuito que pode dormir, reiniciar e
-    apagar contas, salas e fichas. Ele é oferecido "como está", sem garantia
+    <li>O jogo roda num servidor gratuito que pode dormir e reiniciar; uma
+    sala aberta pode cair num reinício, mas sua conta e suas fichas ficam
+    guardadas num banco separado. Ele é oferecido "como está", sem garantia
     de ficar no ar o tempo todo.</li>
     <li>Não tente trapacear, derrubar o servidor ou acessar a conta de outro
     jogador.</li>

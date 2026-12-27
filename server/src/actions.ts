@@ -1,10 +1,15 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
 import {
+  cacheWallet,
+  cachedWallet,
   createSession,
+  DB_DOWN_MESSAGE,
   deleteSession,
   googleConfigured,
+  invalidateWalletCache,
   loginAccount,
   migrateGuestIdentity,
+  primeSessionCache,
   registerAccount,
 } from "./auth";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
@@ -221,54 +226,99 @@ async function loadRoom(ctx: Ctx, code: string) {
 const START_CHIPS = 100;
 export const STAKE_VALUES = [1, 3, 5, 8, 10, 15, 20];
 
-/** Carteira de fichas fictícias: começa com 100, sem compra e sem saque. */
+/**
+ * Carteira de fichas fictícias: começa com 100, sem compra e sem saque.
+ * Conta logada (acct:) guarda no banco durável e sobrevive a deploy;
+ * visitante (guest:) fica no banco local e zera ao sair, como combinado.
+ * Saldo de conta tem cache em memória (a tela busca estado a cada 1,5s e
+ * o Neon grátis tem limite de horas): débito/crédito invalidam na hora.
+ */
+function walletTarget(ctx: Ctx, playerId: string) {
+  const store = ctx.durable();
+  if (playerId.startsWith("acct:"))
+    return { store, db: store.db, wallets: store.wallets, isAccount: true };
+  return { store, db: ctx.db<typeof schema>(), wallets: schema.wallets, isAccount: false };
+}
+
 async function ensureWallet(ctx: Ctx, playerId: string): Promise<number> {
-  const db = ctx.db<typeof schema>();
-  const rows = await db
-    .select()
-    .from(schema.wallets)
-    .where(eq(schema.wallets.playerId, playerId))
-    .limit(1);
-  if (rows[0]) return rows[0].chips;
+  const { store, db, wallets, isAccount } = walletTarget(ctx, playerId);
+  if (isAccount) {
+    const cached = cachedWallet(store, playerId);
+    if (cached !== null) return cached;
+  }
   try {
-    await db.insert(schema.wallets).values({
-      playerId,
-      chips: START_CHIPS,
-      updatedAt: Date.now(),
-    });
-    return START_CHIPS;
-  } catch {
-    const again = await db
+    if (isAccount) await store.ensureReady?.();
+    const rows = await db
       .select()
-      .from(schema.wallets)
-      .where(eq(schema.wallets.playerId, playerId))
+      .from(wallets)
+      .where(eq(wallets.playerId, playerId))
       .limit(1);
-    return again[0]?.chips ?? START_CHIPS;
+    if (rows[0]) {
+      if (isAccount) cacheWallet(store, playerId, rows[0].chips);
+      return rows[0].chips;
+    }
+    try {
+      await db.insert(wallets).values({
+        playerId,
+        chips: START_CHIPS,
+        updatedAt: Date.now(),
+      });
+      if (isAccount) cacheWallet(store, playerId, START_CHIPS);
+      return START_CHIPS;
+    } catch {
+      const again = await db
+        .select()
+        .from(wallets)
+        .where(eq(wallets.playerId, playerId))
+        .limit(1);
+      const chips = again[0]?.chips ?? START_CHIPS;
+      if (isAccount && again[0]) cacheWallet(store, playerId, chips);
+      return chips;
+    }
+  } catch (error) {
+    if (!isAccount) throw error;
+    // Banco de contas fora: mostra o último saldo conhecido se tiver;
+    // sem ele, erro claro em vez de saldo inventado.
+    const stale = cachedWallet(store, playerId, true);
+    if (stale !== null) return stale;
+    throw new Error(DB_DOWN_MESSAGE);
   }
 }
 
 async function creditChips(ctx: Ctx, playerId: string, amount: number) {
   if (amount <= 0) return;
   await ensureWallet(ctx, playerId);
-  const db = ctx.db<typeof schema>();
-  await db
-    .update(schema.wallets)
-    .set({ chips: sql`${schema.wallets.chips} + ${amount}`, updatedAt: Date.now() })
-    .where(eq(schema.wallets.playerId, playerId));
+  const { store, db, wallets, isAccount } = walletTarget(ctx, playerId);
+  try {
+    if (isAccount) await store.ensureReady?.();
+    await db
+      .update(wallets)
+      .set({ chips: sql`${wallets.chips} + ${amount}`, updatedAt: Date.now() })
+      .where(eq(wallets.playerId, playerId));
+    if (isAccount) invalidateWalletCache(store, playerId);
+  } catch (error) {
+    if (isAccount) throw new Error(DB_DOWN_MESSAGE);
+    throw error;
+  }
 }
 
 /** Debita se tiver saldo; retorna false sem debitar quando falta ficha. */
 async function debitChips(ctx: Ctx, playerId: string, amount: number): Promise<boolean> {
   await ensureWallet(ctx, playerId);
-  const db = ctx.db<typeof schema>();
-  const updated = await db
-    .update(schema.wallets)
-    .set({ chips: sql`${schema.wallets.chips} - ${amount}`, updatedAt: Date.now() })
-    .where(
-      and(eq(schema.wallets.playerId, playerId), gte(schema.wallets.chips, amount)),
-    )
-    .returning({ id: schema.wallets.id });
-  return updated.length > 0;
+  const { store, db, wallets, isAccount } = walletTarget(ctx, playerId);
+  try {
+    if (isAccount) await store.ensureReady?.();
+    const updated = await db
+      .update(wallets)
+      .set({ chips: sql`${wallets.chips} - ${amount}`, updatedAt: Date.now() })
+      .where(and(eq(wallets.playerId, playerId), gte(wallets.chips, amount)))
+      .returning({ id: wallets.id });
+    if (isAccount && updated.length > 0) invalidateWalletCache(store, playerId);
+    return updated.length > 0;
+  } catch (error) {
+    if (isAccount) throw new Error(DB_DOWN_MESSAGE);
+    throw error;
+  }
 }
 
 /**
@@ -454,10 +504,11 @@ export const Actions = {
     }),
     response: z.object({ token: z.string(), account: accountSchema, chips: z.number() }),
     async handler(ctx, args) {
-      const db = ctx.db<typeof schema>();
-      const account = await registerAccount(db, args.username, args.password, args.name);
-      const chips = await migrateGuestIdentity(db, args.playerId, account.id);
-      const token = await createSession(db, account.id);
+      const store = ctx.durable();
+      const account = await registerAccount(store, args.username, args.password, args.name);
+      const chips = await migrateGuestIdentity(store, args.playerId, account.id);
+      const token = await createSession(store, account.id);
+      primeSessionCache(store, token, account);
       return { token, account: publicAccount(account), chips };
     },
   }),
@@ -471,10 +522,11 @@ export const Actions = {
     }),
     response: z.object({ token: z.string(), account: accountSchema, chips: z.number() }),
     async handler(ctx, args) {
-      const db = ctx.db<typeof schema>();
-      const account = await loginAccount(db, args.username, args.password);
-      const chips = await migrateGuestIdentity(db, args.playerId, account.id);
-      const token = await createSession(db, account.id);
+      const store = ctx.durable();
+      const account = await loginAccount(store, args.username, args.password);
+      const chips = await migrateGuestIdentity(store, args.playerId, account.id);
+      const token = await createSession(store, account.id);
+      primeSessionCache(store, token, account);
       return { token, account: publicAccount(account), chips };
     },
   }),
@@ -484,8 +536,7 @@ export const Actions = {
     request: z.object({ playerId: playerIdField }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx): Promise<{ ok: true }> {
-      const db = ctx.db<typeof schema>();
-      await deleteSession(db, ctx.sessionToken);
+      await deleteSession(ctx.durable(), ctx.sessionToken);
       return { ok: true };
     },
   }),
@@ -1092,11 +1143,17 @@ export const Actions = {
           .filter((id) => Number.isInteger(id));
         const avatarByPlayer = new Map<string, string | null>();
         if (acctIds.length > 0) {
-          const acctRows = await db
-            .select()
-            .from(schema.accounts)
-            .where(inArray(schema.accounts.id, acctIds));
-          for (const a of acctRows) avatarByPlayer.set(`acct:${a.id}`, a.avatarUrl ?? null);
+          try {
+            const store = ctx.durable();
+            await store.ensureReady?.();
+            const acctRows = await store.db
+              .select()
+              .from(store.accounts)
+              .where(inArray(store.accounts.id, acctIds));
+            for (const a of acctRows) avatarByPlayer.set(`acct:${a.id}`, a.avatarUrl ?? null);
+          } catch {
+            // sem foto desta vez; a partida não pode travar por isso
+          }
         }
         const st = newRoom(
           code,
@@ -1388,11 +1445,18 @@ export const Actions = {
       const chips = await ensureWallet(ctx, me.id);
       if (chips >= 20)
         throw new Error("Você ainda tem ficha pra jogar. A recarga grátis libera abaixo de 20.");
-      const db = ctx.db<typeof schema>();
-      await db
-        .update(schema.wallets)
-        .set({ chips: START_CHIPS, updatedAt: Date.now() })
-        .where(eq(schema.wallets.playerId, me.id));
+      const { store, db, wallets, isAccount } = walletTarget(ctx, me.id);
+      try {
+        if (isAccount) await store.ensureReady?.();
+        await db
+          .update(wallets)
+          .set({ chips: START_CHIPS, updatedAt: Date.now() })
+          .where(eq(wallets.playerId, me.id));
+      } catch (error) {
+        if (isAccount) throw new Error(DB_DOWN_MESSAGE);
+        throw error;
+      }
+      if (isAccount) cacheWallet(store, me.id, START_CHIPS);
       ctx.invalidateQueries();
       return { chips: START_CHIPS };
     },

@@ -4,12 +4,15 @@
 // (playerId). Quem fez login/cadastro ou entrou com Google vem resolvido
 // em ctx.account a partir do token de sessão (ver auth.ts e index.ts).
 import { z } from "zod";
-import type { AccountInfo } from "./auth";
+import type { AccountInfo, AccountStore } from "./auth";
 
 export { z };
 
 export interface Ctx {
+  /** Banco local (salas, fila, voz, carteira de visitante). */
   db<T = unknown>(): any;
+  /** Contas/sessões/fichas de conta: Postgres durável ou o local, sem DATABASE_URL. */
+  durable(): AccountStore;
   viewer?: undefined;
   /** Conta logada nesta requisição (null/undefined = visitante). */
   account?: AccountInfo | null;

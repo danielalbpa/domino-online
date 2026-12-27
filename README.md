@@ -32,13 +32,12 @@ dorme. O **primeiro que entrar depois disso espera uns 50 segundos** o jogo
 "ligar" — a tela fica carregando e depois abre normal. Quem entrar em
 seguida, com gente jogando, não espera nada.
 
-Outro efeito do plano grátis: o disco é temporário. Quando o servidor
-reinicia ou sai uma versão nova, **salas abertas, contas cadastradas e
-saldos de fichas podem zerar** (todo mundo volta pras 100 fichas iniciais
-e precisa criar a conta de novo). Pra mesa com os
-parceiros isso não atrapalha; se um dia o jogo crescer, dá pra ligar um
-banco Postgres de verdade (a variável `DATABASE_URL` já fica reservada pra
-isso, mas exige trocar o schema SQLite por Postgres no código).
+Outro efeito do plano grátis: o disco do servidor é temporário. Quando ele
+reinicia ou sai uma versão nova, **salas abertas e a fila podem cair** —
+mas **conta, login e fichas de quem tem conta não somem**: elas ficam num
+banco Postgres separado (Neon grátis), ligado pela variável `DATABASE_URL`
+no Render. Sem essa variável, o jogo volta ao comportamento antigo (contas
+no SQLite local, apagadas a cada deploy) — é o modo de teste local.
 
 ## Passo a passo pra colocar no ar (uma vez só)
 
@@ -158,7 +157,7 @@ Variáveis de ambiente:
 | --------------- | -------------------------------------------------- |
 | `PORT`          | Porta do servidor (o Render define sozinho)        |
 | `DATABASE_PATH` | Arquivo do banco SQLite (padrão: `server/domino-online.db`) |
-| `DATABASE_URL`  | Reservada pra um Postgres futuro (ainda não usada) |
+| `DATABASE_URL`  | Connection string do Postgres durável de contas (Neon; segredo! Sem ela, contas ficam no SQLite local) |
 | `GOOGLE_CLIENT_ID` | Credencial OAuth do Google (sem ela, sem botão do Google) |
 | `GOOGLE_CLIENT_SECRET` | Chave secreta da credencial OAuth (segredo!) |
 | `GOOGLE_REDIRECT_URI` | Volta do login Google (padrão: monta pelo endereço acessado) |
@@ -170,6 +169,9 @@ Variáveis de ambiente:
 - `server/src/actions.ts` — salas, fila, fichas e sinalização da voz.
 - `server/src/auth.ts` — contas (cadastro/login com hash scrypt, sessões) e
   o fluxo OAuth do Google.
+- `server/src/durable.ts` + `server/src/pg-schema.ts` — banco durável de
+  contas no Postgres (Neon) via `DATABASE_URL`; sem a variável, fallback
+  pro SQLite local. Salas/fila/voz/visitante são sempre locais.
 - `server/src/index.ts` — servidor Node standalone: serve a tela e as
   ações em `POST /actions`, com `/healthz` pro Render conferir se tá vivo.
 - `server/src/sdk.ts` e `client/src/sdk-shim.tsx` — substitutos locais do
@@ -180,9 +182,10 @@ Variáveis de ambiente:
 ## Limitações honestas
 
 - **Sono do plano grátis**: 15 min parado → primeiro a entrar espera ~50s.
-- **Disco temporário**: restart/deploy pode zerar salas, **contas e
-  fichas** — quem tinha conta precisa cadastrar de novo. Pra conta durar
-  pra sempre, um dia precisa de banco de verdade (Postgres).
+- **Disco temporário do servidor**: restart/deploy pode derrubar salas
+  abertas e a fila. Conta, login e fichas de conta ficam no Postgres
+  durável (`DATABASE_URL`, Neon grátis) e **não** somem em atualização.
+  Visitante continua sem guardar fichas, como combinado.
 - **Microfone**: a voz vai direto de aparelho pra aparelho (WebRTC), o
   servidor só repassa a sinalização e nada fica gravado. Sem servidor de
   relay (TURN), algumas redes restritivas podem bloquear a voz — igual

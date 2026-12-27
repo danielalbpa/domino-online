@@ -12,6 +12,13 @@
 //
 // Google: só funciona com GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nas
 // variáveis de ambiente (ver README). Sem elas, o botão nem aparece.
+//
+// Onde as contas moram: com DATABASE_URL no ambiente, contas/sessões/fichas
+// de conta ficam no Postgres durável (Neon, ver durable.ts) e sobrevivem a
+// deploy/restart do servidor. Sem a variável, tudo cai pro SQLite local
+// (modo antigo). Salas/fila/voz e carteira de visitante são sempre locais.
+// As funções daqui recebem um AccountStore com o banco e as tabelas certos
+// pra cada mundo, então a lógica é uma só pros dois.
 import {
   createHash,
   randomBytes,
@@ -20,7 +27,6 @@ import {
 } from "node:crypto";
 import { promisify } from "node:util";
 import { and, eq, gt, lt } from "drizzle-orm";
-import * as schema from "./schema";
 
 const scrypt = promisify(scryptCallback) as (
   password: string,
@@ -40,8 +46,95 @@ export interface AccountInfo {
 
 type Db = any;
 
+/**
+ * Banco de contas + banco local, juntos. `db`/`accounts`/`sessions`/
+ * `wallets` são o mundo durável (Postgres com DATABASE_URL, ou o próprio
+ * SQLite no modo antigo); `localDb`/`local` são sempre o SQLite das salas,
+ * fila, voz e carteira de visitante.
+ */
+export interface AccountStore {
+  kind: "pg" | "sqlite";
+  db: Db;
+  accounts: any;
+  sessions: any;
+  wallets: any;
+  localDb: Db;
+  local: any;
+  caches: {
+    sessions: Map<string, { account: AccountInfo; expiresAt: number; cachedAt: number }>;
+    wallets: Map<string, { chips: number; cachedAt: number }>;
+  };
+  /** Garante as tabelas duráveis criadas (só no Postgres; retenta se falhar). */
+  ensureReady?: () => Promise<void>;
+}
+
 const SESSION_MS = 90 * 86400_000;
 const START_CHIPS = 100;
+
+// Caches em memória: a tela busca estado a cada 1,5s e cada requisição
+// resolve a sessão — sem cache, isso bateria no Neon o tempo todo e
+// queimaria as horas grátis dele. Sessão resolvida e saldo de conta ficam
+// 5 min em memória; logout e débito/crédito invalidam na hora.
+const CACHE_MS = 5 * 60_000;
+
+export function cacheWallet(store: AccountStore, playerId: string, chips: number) {
+  store.caches.wallets.set(playerId, { chips, cachedAt: Date.now() });
+}
+
+export function cachedWallet(
+  store: AccountStore,
+  playerId: string,
+  allowStale = false,
+): number | null {
+  const entry = store.caches.wallets.get(playerId);
+  if (!entry) return null;
+  if (!allowStale && Date.now() - entry.cachedAt > CACHE_MS) return null;
+  return entry.chips;
+}
+
+export function invalidateWalletCache(store: AccountStore, playerId: string) {
+  store.caches.wallets.delete(playerId);
+}
+
+// Banco de contas fora do ar vira erro claro em português, sem vazar
+// detalhe técnico (host, código do Postgres) pra tela.
+export const DB_DOWN_MESSAGE =
+  "O banco de contas tá fora do ar agora. Tenta de novo em instantes — dá pra jogar como visitante enquanto isso.";
+
+function isUniqueViolation(error: any): boolean {
+  // O drizzle pode embrulhar o erro do driver em `cause`.
+  const code = error?.code ?? error?.cause?.code;
+  return (
+    code === "23505" || // Postgres unique_violation
+    String(code ?? "").startsWith("SQLITE_CONSTRAINT") ||
+    /UNIQUE constraint failed/i.test(String(error?.message ?? "")) ||
+    /duplicate key value violates unique constraint/i.test(
+      String(error?.cause?.message ?? error?.message ?? ""),
+    )
+  );
+}
+
+/** Roda uma operação no banco durável traduzindo falha de banco. */
+async function durable<T>(store: AccountStore, fn: () => Promise<T>): Promise<T> {
+  try {
+    await store.ensureReady?.();
+    return await fn();
+  } catch (error: any) {
+    // Erros de regra (usuário existe, senha errada...) já são mensagens
+    // prontas pra tela e passam direto; o resto é banco fora do ar.
+    if (error instanceof Error && error.message === DB_DOWN_MESSAGE) throw error;
+    if (error?.__userMessage) throw error;
+    // Colisão de único (corrida de cadastro/carteira) quem chamou trata.
+    if (isUniqueViolation(error)) throw error;
+    throw new Error(DB_DOWN_MESSAGE);
+  }
+}
+
+function userError(message: string): Error {
+  const error = new Error(message) as any;
+  error.__userMessage = true;
+  return error;
+}
 
 function toInfo(row: any): AccountInfo {
   return {
@@ -101,48 +194,108 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession(db: Db, accountId: number): Promise<string> {
+export async function createSession(
+  store: AccountStore,
+  accountId: number,
+): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
-  // Limpeza oportunista de sessões vencidas.
-  await db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, now));
-  await db.insert(schema.sessions).values({
-    tokenHash: tokenHash(token),
-    accountId,
-    createdAt: now,
-    expiresAt: now + SESSION_MS,
+  await durable(store, async () => {
+    // Limpeza oportunista de sessões vencidas.
+    await store.db.delete(store.sessions).where(lt(store.sessions.expiresAt, now));
+    await store.db.insert(store.sessions).values({
+      tokenHash: tokenHash(token),
+      accountId,
+      createdAt: now,
+      expiresAt: now + SESSION_MS,
+    });
   });
   return token;
 }
 
+/** Guarda a sessão recém-criada no cache (login/cadastro/Google). */
+export function primeSessionCache(
+  store: AccountStore,
+  token: string,
+  account: AccountInfo,
+) {
+  store.caches.sessions.set(tokenHash(token), {
+    account,
+    expiresAt: Date.now() + SESSION_MS,
+    cachedAt: Date.now(),
+  });
+}
+
 export async function resolveSession(
-  db: Db,
+  store: AccountStore,
   token: string | undefined | null,
 ): Promise<AccountInfo | null> {
   if (!token || token.length < 20 || token.length > 200) return null;
-  const rows = await db
-    .select()
-    .from(schema.sessions)
-    .where(
-      and(
-        eq(schema.sessions.tokenHash, tokenHash(token)),
-        gt(schema.sessions.expiresAt, Date.now()),
-      ),
-    )
-    .limit(1);
-  const session = rows[0];
-  if (!session) return null;
-  const accounts = await db
-    .select()
-    .from(schema.accounts)
-    .where(eq(schema.accounts.id, session.accountId))
-    .limit(1);
-  return accounts[0] ? toInfo(accounts[0]) : null;
+  const hash = tokenHash(token);
+  const cached = store.caches.sessions.get(hash);
+  if (
+    cached &&
+    cached.expiresAt > Date.now() &&
+    Date.now() - cached.cachedAt <= CACHE_MS
+  )
+    return cached.account;
+  try {
+    return await durable(store, async () => {
+      const rows = await store.db
+        .select()
+        .from(store.sessions)
+        .where(
+          and(
+            eq(store.sessions.tokenHash, hash),
+            gt(store.sessions.expiresAt, Date.now()),
+          ),
+        )
+        .limit(1);
+      const session = rows[0];
+      if (!session) {
+        store.caches.sessions.delete(hash);
+        return null;
+      }
+      const accounts = await store.db
+        .select()
+        .from(store.accounts)
+        .where(eq(store.accounts.id, session.accountId))
+        .limit(1);
+      if (!accounts[0]) return null;
+      const account = toInfo(accounts[0]);
+      store.caches.sessions.set(hash, {
+        account,
+        expiresAt: Number(session.expiresAt),
+        cachedAt: Date.now(),
+      });
+      return account;
+    });
+  } catch {
+    // Banco de contas fora do ar não pode derrubar o jogo: quem já estava
+    // logado continua pela sessão em memória (se não venceu); sem cache,
+    // entra como visitante e robôs/visitante seguem jogando.
+    if (cached && cached.expiresAt > Date.now()) return cached.account;
+    return null;
+  }
 }
 
-export async function deleteSession(db: Db, token: string | undefined | null) {
+export async function deleteSession(
+  store: AccountStore,
+  token: string | undefined | null,
+) {
   if (!token) return;
-  await db.delete(schema.sessions).where(eq(schema.sessions.tokenHash, tokenHash(token)));
+  store.caches.sessions.delete(tokenHash(token));
+  // Logout é melhor esforço: se o banco estiver fora, o cache já caiu e o
+  // aparelho descarta o token; a sessão órfã vence sozinha.
+  try {
+    await durable(store, async () => {
+      await store.db
+        .delete(store.sessions)
+        .where(eq(store.sessions.tokenHash, tokenHash(token)));
+    });
+  } catch {
+    // segue o logout
+  }
 }
 
 // ---------- Fichas do visitante -> conta ----------
@@ -151,48 +304,66 @@ export async function deleteSession(db: Db, token: string | undefined | null) {
  * Ao cadastrar/logar, se a conta ainda não tem carteira e o visitante deste
  * aparelho tem uma, as fichas do visitante passam pra conta (e a carteira do
  * visitante some, pra não duplicar). Se a conta já tem carteira, nada mexe:
- * o saldo da conta é o que vale em qualquer aparelho.
+ * o saldo da conta é o que vale em qualquer aparelho. Carteira da conta é
+ * durável; a do visitante é local — a migração cruza os dois bancos em
+ * passos sequenciais, sem transação distribuída (o pior caso é a carteira
+ * do visitante sobrar e ser descartada na próxima entrada como visitante).
  */
 export async function migrateGuestWallet(
-  db: Db,
+  store: AccountStore,
   guestPlayerId: string | undefined,
   accountId: number,
 ): Promise<number> {
   const acctId = `acct:${accountId}`;
-  const existing = await db
-    .select()
-    .from(schema.wallets)
-    .where(eq(schema.wallets.playerId, acctId))
-    .limit(1);
-  if (existing[0]) return existing[0].chips;
+  const existing = await durable(store, () =>
+    store.db
+      .select()
+      .from(store.wallets)
+      .where(eq(store.wallets.playerId, acctId))
+      .limit(1),
+  );
+  if (existing[0]) {
+    cacheWallet(store, acctId, existing[0].chips);
+    return existing[0].chips;
+  }
 
   let chips = START_CHIPS;
   if (guestPlayerId && guestPlayerId.length >= 8) {
     const guestId = `guest:${guestPlayerId}`;
-    const guest = await db
+    const guest = await store.localDb
       .select()
-      .from(schema.wallets)
-      .where(eq(schema.wallets.playerId, guestId))
+      .from(store.local.wallets)
+      .where(eq(store.local.wallets.playerId, guestId))
       .limit(1);
     if (guest[0]) {
       chips = guest[0].chips;
-      await db.delete(schema.wallets).where(eq(schema.wallets.playerId, guestId));
+      await store.localDb
+        .delete(store.local.wallets)
+        .where(eq(store.local.wallets.playerId, guestId));
     }
   }
   try {
-    await db.insert(schema.wallets).values({
-      playerId: acctId,
-      chips,
-      updatedAt: Date.now(),
-    });
-  } catch {
-    const again = await db
-      .select()
-      .from(schema.wallets)
-      .where(eq(schema.wallets.playerId, acctId))
-      .limit(1);
-    return again[0]?.chips ?? chips;
+    await durable(store, () =>
+      store.db.insert(store.wallets).values({
+        playerId: acctId,
+        chips,
+        updatedAt: Date.now(),
+      }),
+    );
+  } catch (error: any) {
+    if (error?.message === DB_DOWN_MESSAGE) throw error;
+    const again = await durable(store, () =>
+      store.db
+        .select()
+        .from(store.wallets)
+        .where(eq(store.wallets.playerId, acctId))
+        .limit(1),
+    );
+    const found = again[0]?.chips ?? chips;
+    cacheWallet(store, acctId, found);
+    return found;
   }
+  cacheWallet(store, acctId, chips);
   return chips;
 }
 
@@ -201,19 +372,22 @@ export async function migrateGuestWallet(
  * cadeiras em salas abertas, fila online e registro de membro passam a ser
  * da conta — quem se cadastra no meio de uma mesa não perde a cadeira nem a
  * entrada da mesa de fichas. Se a conta já está sentada na mesma sala, a
- * cadeira do visitante é liberada (mesma conta nunca ocupa duas).
+ * cadeira do visitante é liberada (mesma conta nunca ocupa duas). Salas,
+ * fila e membros são sempre do banco local.
  */
 export async function migrateGuestIdentity(
-  db: Db,
+  store: AccountStore,
   guestPlayerId: string | undefined,
   accountId: number,
 ): Promise<number> {
-  const chips = await migrateGuestWallet(db, guestPlayerId, accountId);
+  const chips = await migrateGuestWallet(store, guestPlayerId, accountId);
   if (!guestPlayerId || guestPlayerId.length < 8) return chips;
+  const db = store.localDb;
+  const local = store.local;
   const guestId = `guest:${guestPlayerId}`;
   const acctId = `acct:${accountId}`;
 
-  const roomRows = await db.select().from(schema.rooms);
+  const roomRows = await db.select().from(local.rooms);
   for (const row of roomRows) {
     if (!row.state.includes(guestId)) continue;
     const st = JSON.parse(row.state);
@@ -237,28 +411,28 @@ export async function migrateGuestIdentity(
     }
     if (changed)
       await db
-        .update(schema.rooms)
+        .update(local.rooms)
         .set({ state: JSON.stringify(st), version: row.version + 1, updatedAt: Date.now() })
-        .where(eq(schema.rooms.id, row.id));
+        .where(eq(local.rooms.id, row.id));
   }
 
   await db
-    .update(schema.roomMembers)
+    .update(local.roomMembers)
     .set({ playerId: acctId, updatedAt: Date.now() })
-    .where(eq(schema.roomMembers.playerId, guestId));
+    .where(eq(local.roomMembers.playerId, guestId));
 
   const acctQueue = await db
     .select()
-    .from(schema.matchQueue)
-    .where(eq(schema.matchQueue.playerId, acctId))
+    .from(local.matchQueue)
+    .where(eq(local.matchQueue.playerId, acctId))
     .limit(1);
   if (acctQueue[0]) {
-    await db.delete(schema.matchQueue).where(eq(schema.matchQueue.playerId, guestId));
+    await db.delete(local.matchQueue).where(eq(local.matchQueue.playerId, guestId));
   } else {
     await db
-      .update(schema.matchQueue)
+      .update(local.matchQueue)
       .set({ playerId: acctId, updatedAt: Date.now() })
-      .where(eq(schema.matchQueue.playerId, guestId));
+      .where(eq(local.matchQueue.playerId, guestId));
   }
   return chips;
 }
@@ -284,7 +458,7 @@ function noteLoginFailure(usernameKey: string) {
 }
 
 export async function registerAccount(
-  db: Db,
+  store: AccountStore,
   rawUsername: string,
   password: string,
   displayName?: string,
@@ -292,61 +466,67 @@ export async function registerAccount(
   const username = validateUsername(rawUsername);
   validatePassword(password);
   const usernameKey = username.toLowerCase();
-  const existing = await db
-    .select()
-    .from(schema.accounts)
-    .where(eq(schema.accounts.usernameKey, usernameKey))
-    .limit(1);
-  if (existing[0])
-    throw new Error("Esse nome de usuário já existe. Escolhe outro ou entra na conta.");
-  const now = Date.now();
-  const name = (displayName ?? "").trim().slice(0, 24) || username;
-  try {
-    const inserted = await db
-      .insert(schema.accounts)
-      .values({
-        username,
-        usernameKey,
-        email: null,
-        emailKey: null,
-        passwordHash: await hashPassword(password),
-        googleSub: null,
-        displayName: name,
-        avatarUrl: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
-    return toInfo(inserted[0]);
-  } catch {
-    throw new Error("Esse nome de usuário já existe. Escolhe outro ou entra na conta.");
-  }
+  return durable(store, async () => {
+    const existing = await store.db
+      .select()
+      .from(store.accounts)
+      .where(eq(store.accounts.usernameKey, usernameKey))
+      .limit(1);
+    if (existing[0])
+      throw userError("Esse nome de usuário já existe. Escolhe outro ou entra na conta.");
+    const now = Date.now();
+    const name = (displayName ?? "").trim().slice(0, 24) || username;
+    try {
+      const inserted = await store.db
+        .insert(store.accounts)
+        .values({
+          username,
+          usernameKey,
+          email: null,
+          emailKey: null,
+          passwordHash: await hashPassword(password),
+          googleSub: null,
+          displayName: name,
+          avatarUrl: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      return toInfo(inserted[0]);
+    } catch (error: any) {
+      if (isUniqueViolation(error))
+        throw userError("Esse nome de usuário já existe. Escolhe outro ou entra na conta.");
+      throw error;
+    }
+  });
 }
 
 export async function loginAccount(
-  db: Db,
+  store: AccountStore,
   rawUsername: string,
   password: string,
 ): Promise<AccountInfo> {
   const usernameKey = rawUsername.trim().toLowerCase();
   checkLoginThrottle(usernameKey);
-  const rows = await db
-    .select()
-    .from(schema.accounts)
-    .where(eq(schema.accounts.usernameKey, usernameKey))
-    .limit(1);
-  const row = rows[0];
-  // Mesma mensagem pra usuário inexistente e senha errada, sem entregar qual foi.
-  if (!row || !row.passwordHash || !(await verifyPassword(password, row.passwordHash))) {
-    noteLoginFailure(usernameKey);
-    throw new Error(
-      row && !row.passwordHash
-        ? "Essa conta entra pelo Google. Toca em “Entrar com Google”."
-        : "Usuário ou senha errados. Confere e tenta de novo.",
-    );
-  }
-  loginFailures.delete(usernameKey);
-  return toInfo(row);
+  return durable(store, async () => {
+    const rows = await store.db
+      .select()
+      .from(store.accounts)
+      .where(eq(store.accounts.usernameKey, usernameKey))
+      .limit(1);
+    const row = rows[0];
+    // Mesma mensagem pra usuário inexistente e senha errada, sem entregar qual foi.
+    if (!row || !row.passwordHash || !(await verifyPassword(password, row.passwordHash))) {
+      noteLoginFailure(usernameKey);
+      throw userError(
+        row && !row.passwordHash
+          ? "Essa conta entra pelo Google. Toca em “Entrar com Google”."
+          : "Usuário ou senha errados. Confere e tenta de novo.",
+      );
+    }
+    loginFailures.delete(usernameKey);
+    return toInfo(row);
+  });
 }
 
 // ---------- Entrar com Google (OAuth 2.0) ----------
@@ -450,20 +630,27 @@ function usernameFromGoogle(profile: GoogleProfile): string {
  * funcionando. Sem e-mail verificado, cria conta nova só do Google.
  */
 export async function upsertGoogleAccount(
-  db: Db,
+  store: AccountStore,
+  profile: GoogleProfile,
+): Promise<AccountInfo> {
+  return durable(store, () => upsertGoogleAccountInner(store, profile));
+}
+
+async function upsertGoogleAccountInner(
+  store: AccountStore,
   profile: GoogleProfile,
 ): Promise<AccountInfo> {
   const now = Date.now();
-  const bySub = await db
+  const bySub = await store.db
     .select()
-    .from(schema.accounts)
-    .where(eq(schema.accounts.googleSub, profile.sub))
+    .from(store.accounts)
+    .where(eq(store.accounts.googleSub, profile.sub))
     .limit(1);
   if (bySub[0]) {
     const row = bySub[0];
     const displayName = (profile.name ?? row.displayName).slice(0, 24);
-    await db
-      .update(schema.accounts)
+    await store.db
+      .update(store.accounts)
       .set({
         displayName,
         avatarUrl: profile.picture ?? row.avatarUrl,
@@ -474,26 +661,26 @@ export async function upsertGoogleAccount(
             : row.emailKey,
         updatedAt: now,
       })
-      .where(eq(schema.accounts.id, row.id));
+      .where(eq(store.accounts.id, row.id));
     return toInfo({ ...row, displayName, avatarUrl: profile.picture ?? row.avatarUrl });
   }
 
   if (profile.email && profile.emailVerified) {
-    const byEmail = await db
+    const byEmail = await store.db
       .select()
-      .from(schema.accounts)
-      .where(eq(schema.accounts.emailKey, profile.email.toLowerCase()))
+      .from(store.accounts)
+      .where(eq(store.accounts.emailKey, profile.email.toLowerCase()))
       .limit(1);
     if (byEmail[0]) {
       const row = byEmail[0];
-      await db
-        .update(schema.accounts)
+      await store.db
+        .update(store.accounts)
         .set({
           googleSub: profile.sub,
           avatarUrl: profile.picture ?? row.avatarUrl,
           updatedAt: now,
         })
-        .where(eq(schema.accounts.id, row.id));
+        .where(eq(store.accounts.id, row.id));
       return toInfo({ ...row, googleSub: profile.sub, avatarUrl: profile.picture ?? row.avatarUrl });
     }
   }
@@ -503,8 +690,8 @@ export async function upsertGoogleAccount(
   for (let attempt = 0; attempt < 20; attempt++) {
     const username = attempt === 0 ? base : `${base}${attempt + 1}`.slice(0, 20);
     try {
-      const inserted = await db
-        .insert(schema.accounts)
+      const inserted = await store.db
+        .insert(store.accounts)
         .values({
           username,
           usernameKey: username.toLowerCase(),
@@ -522,9 +709,11 @@ export async function upsertGoogleAccount(
         })
         .returning();
       return toInfo(inserted[0]);
-    } catch {
-      // Nome ocupado: tenta o próximo sufixo.
+    } catch (error: any) {
+      // Nome ocupado: tenta o próximo sufixo. Banco fora do ar não é nome
+      // ocupado — sobe pro durable() virar erro claro.
+      if (!isUniqueViolation(error)) throw error;
     }
   }
-  throw new Error("Não consegui criar sua conta com o Google agora. Tenta de novo.");
+  throw userError("Não consegui criar sua conta com o Google agora. Tenta de novo.");
 }

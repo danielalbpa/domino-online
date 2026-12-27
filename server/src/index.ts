@@ -19,9 +19,11 @@ import {
   googleConfigured,
   googleRedirectUri,
   migrateGuestIdentity,
+  primeSessionCache,
   resolveSession,
   upsertGoogleAccount,
 } from "./auth";
+import { initDurable } from "./durable";
 import { randomBytes } from "node:crypto";
 import { privacyPage, termsPage } from "./privacy";
 
@@ -29,9 +31,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const clientDist = join(here, "..", "..", "client", "dist");
 const port = Number(process.env.PORT ?? 3000);
 
-// Banco SQLite em arquivo. No Render grátis o disco é efêmero: em restart
-// ou deploy novo, salas e fichas podem zerar. DATABASE_URL fica reservada
-// para um Postgres futuro (exigiria trocar o schema sqlite por pg).
+// Banco SQLite em arquivo pras salas/fila/voz/visitante. No Render grátis
+// o disco é efêmero: em restart ou deploy novo, salas abertas caem. Contas,
+// sessões e fichas de conta moram no Postgres durável quando DATABASE_URL
+// está no ambiente (ver durable.ts) e não somem mais a cada atualização.
 const dbPath = process.env.DATABASE_PATH ?? join(here, "..", "domino-online.db");
 mkdirSync(dirname(dbPath), { recursive: true });
 const sqlite = new Database(dbPath);
@@ -113,14 +116,21 @@ sqlite.exec(`
 `);
 const db = drizzle(sqlite, { schema });
 
+// Contas/sessões/fichas de conta: Postgres durável com DATABASE_URL, ou o
+// SQLite local sem ela (modo antigo). Nunca quebra a subida do servidor.
+const accountStore = initDurable(db);
+
 // Contexto por requisição: resolve a conta logada a partir do token de
-// sessão que o aparelho manda no cabeçalho. Sem token válido, visitante.
+// sessão que o aparelho manda no cabeçalho (com cache em memória, pra não
+// bater no banco durável a cada busca de estado da tela). Sem token
+// válido — ou banco de contas fora do ar sem cache — visitante.
 async function makeCtx(req: any): Promise<Ctx> {
   const header = req.headers["x-domino-session"];
   const token = typeof header === "string" ? header : undefined;
-  const account = token ? await resolveSession(db, token) : null;
+  const account = token ? await resolveSession(accountStore, token) : null;
   return {
     db: () => db,
+    durable: () => accountStore,
     viewer: undefined,
     account,
     sessionToken: token,
@@ -251,9 +261,10 @@ async function handleGoogleCallback(req: any, res: any, url: URL) {
     if (!code || !state || !cookieState || state !== cookieState)
       throw new Error("O login com Google expirou no caminho. Tenta de novo.");
     const profile = await exchangeGoogleCode(code, googleRedirectUri(req));
-    const account = await upsertGoogleAccount(db, profile);
-    await migrateGuestIdentity(db, guest || undefined, account.id);
-    const token = await createSession(db, account.id);
+    const account = await upsertGoogleAccount(accountStore, profile);
+    await migrateGuestIdentity(accountStore, guest || undefined, account.id);
+    const token = await createSession(accountStore, account.id);
+    primeSessionCache(accountStore, token, account);
     redirectHome(res, `session=${encodeURIComponent(token)}`, { "set-cookie": clearCookie });
   } catch (error: any) {
     const message = error instanceof Error ? error.message : "Não deu pra entrar com Google.";
