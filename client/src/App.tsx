@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { OneScreen, SafeAreaTopScrim, useSpaceViewer } from "./sdk-shim";
@@ -385,24 +386,24 @@ function ContaScreen({
     return (
       <>
         <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">MINHA CONTA</h2>
-        <div className="mt-3 flex items-center gap-3 rounded-3xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-3">
+        <div className="account-card mt-3 flex items-center gap-3 px-4 py-3">
           {account.avatarUrl ? (
             <img
               src={account.avatarUrl}
               alt=""
-              className="h-14 w-14 shrink-0 rounded-full border-2 border-[var(--brass)] object-cover"
+              className="coin-avatar h-14 w-14 shrink-0 rounded-full object-cover"
               referrerPolicy="no-referrer"
             />
           ) : (
             <span
-              className="font-display flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--brass)] text-2xl text-[#2b1708]"
+              className="font-display coin-avatar flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-2xl"
               aria-hidden="true"
             >
               {account.displayName.slice(0, 1).toUpperCase()}
             </span>
           )}
           <span className="min-w-0">
-            <span className="block truncate text-lg font-extrabold">{account.displayName}</span>
+            <span className="block break-words text-lg font-extrabold text-[#fff7e6]">{account.displayName}</span>
             <span className="block text-sm font-semibold text-[var(--dim)]">
               @{account.username}
               {account.google ? " · entrou com Google" : ""}
@@ -421,7 +422,7 @@ function ContaScreen({
           type="button"
           disabled={logout.isPending}
           onClick={() => logout.mutate()}
-          className="font-display mt-5 w-full rounded-3xl bg-[var(--barrel)] py-3.5 text-lg text-[#ffe9bd] shadow-[0_5px_0_rgba(0,0,0,.45)] transition active:translate-y-1 active:shadow-none disabled:opacity-60"
+          className="menu-btn btn-red font-display mt-5 justify-center py-3.5 text-lg disabled:opacity-60"
         >
           Sair da conta
         </button>
@@ -430,7 +431,7 @@ function ContaScreen({
   }
 
   const inputClass =
-    "mt-1 w-full rounded-2xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-3 text-lg font-bold outline-none placeholder:font-semibold placeholder:text-[#a98a5f] focus:border-[var(--brass)]";
+    "name-field mt-1 w-full px-4 py-3 text-lg font-extrabold outline-none placeholder:font-semibold placeholder:text-[#a98a5f]";
 
   return (
     <>
@@ -485,7 +486,7 @@ function ContaScreen({
         <button
           type="submit"
           disabled={submit.isPending || username.trim().length < 3 || password.length < 6}
-          className="font-display mt-5 w-full rounded-3xl bg-[var(--accent)] py-4 text-lg text-[var(--on-accent)] shadow-[0_6px_0_#1d7a36] transition active:translate-y-1 active:shadow-none disabled:opacity-50"
+          className="menu-btn btn-green font-display mt-5 justify-center py-4 text-lg disabled:opacity-50"
         >
           {submit.isPending
             ? "Um instante…"
@@ -536,7 +537,7 @@ function ContaScreen({
           </div>
           <a
             href={`/auth/google?guest=${encodeURIComponent(playerId)}`}
-            className="font-display mt-4 flex w-full items-center justify-center gap-3 rounded-3xl bg-[#fff7e6] py-3.5 text-lg text-[#2b1708] shadow-[0_5px_0_rgba(0,0,0,.45)] transition active:translate-y-1 active:shadow-none"
+            className="font-display mt-4 flex w-full items-center justify-center gap-3 rounded-[20px] border-2 border-[#d9a441] bg-[linear-gradient(180deg,#fffdf4,#f3e3bc)] py-3.5 text-lg text-[#2b1708] shadow-[inset_0_1px_0_#fff,0_5px_0_rgba(0,0,0,.45),0_10px_18px_rgba(0,0,0,.35)] transition active:translate-y-1"
           >
             <span
               className="flex h-7 w-7 items-center justify-center rounded-full bg-white font-sans text-lg font-extrabold shadow"
@@ -558,7 +559,7 @@ function ContaScreen({
             type="button"
             disabled={enterGuest.isPending}
             onClick={() => enterGuest.mutate()}
-            className="font-display rounded-full border border-[var(--border)] bg-[#2b1708]/85 px-5 py-2.5 text-sm text-[#ffe9bd] transition active:translate-y-0.5 disabled:opacity-60"
+            className="font-display rounded-full border-2 border-[#c99a4a] bg-[linear-gradient(180deg,#5a3717,#2c1706)] px-5 py-2.5 text-sm text-[#ffe9bd] shadow-[inset_0_1px_0_rgba(255,214,150,.4),0_4px_10px_rgba(0,0,0,.45)] transition active:translate-y-0.5 disabled:opacity-60"
           >
             {enterGuest.isPending ? "Entrando…" : "Entrar como visitante"}
           </button>
@@ -572,49 +573,239 @@ function ContaScreen({
   );
 }
 
+/* Ícones do menu (SVG próprio, estilo dourado da referência). */
+function LanternIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 72" className={`lantern ${className}`} aria-hidden="true">
+      <path d="M24 2v6" stroke="#1c1410" strokeWidth="3" strokeLinecap="round" />
+      <path d="M12 16 L24 7 L36 16 L33 20 H15 Z" fill="#241a12" />
+      <rect x="14" y="20" width="20" height="34" rx="4" fill="#3a2a16" />
+      <rect x="17" y="23" width="14" height="28" rx="3" fill="#ffb84d" />
+      <ellipse cx="24" cy="38" rx="4.5" ry="8" fill="#fff3c4" />
+      <path d="M17 23v28M31 23v28M14 37h20" stroke="#241a12" strokeWidth="2.4" />
+      <rect x="12" y="54" width="24" height="5" rx="2" fill="#241a12" />
+      <path d="M18 59h12l-2 6h-8Z" fill="#241a12" />
+    </svg>
+  );
+}
+
+function PeopleIcon() {
+  return (
+    <svg viewBox="0 0 48 40" className="h-9 w-11" aria-hidden="true">
+      <circle cx="10" cy="14" r="6" fill="#d99a1e" />
+      <path d="M1 34c0-7 4-11 9-11s9 4 9 11Z" fill="#d99a1e" />
+      <circle cx="38" cy="14" r="6" fill="#d99a1e" />
+      <path d="M29 34c0-7 4-11 9-11s9 4 9 11Z" fill="#d99a1e" />
+      <circle cx="24" cy="11" r="7.5" fill="#ffd95e" />
+      <path d="M12 36c0-8.5 5.4-13 12-13s12 4.5 12 13Z" fill="#f6c445" />
+      <ellipse cx="21.5" cy="8.5" rx="2.6" ry="1.8" fill="#fff3c4" opacity=".8" />
+    </svg>
+  );
+}
+
+function WifiIcon() {
+  return (
+    <svg viewBox="0 0 48 40" className="h-9 w-11" aria-hidden="true" fill="none" stroke="#fff7e6" strokeLinecap="round">
+      <path d="M6 15a26 26 0 0 1 36 0" strokeWidth="5.5" />
+      <path d="M13 23a16 16 0 0 1 22 0" strokeWidth="5.5" />
+      <circle cx="24" cy="32" r="4" fill="#fff7e6" stroke="none" />
+    </svg>
+  );
+}
+
+function ChipsIcon() {
+  const chip = (cx: number, cy: number, rx: number) => (
+    <g key={`${cx}-${cy}`}>
+      <ellipse cx={cx} cy={cy} rx={rx} ry={rx * 0.34} fill="#c81e1e" stroke="#7d0c0c" strokeWidth="1.4" />
+      <ellipse cx={cx} cy={cy} rx={rx * 0.62} ry={rx * 0.2} fill="#e0231a" />
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx * 0.86}
+        ry={rx * 0.29}
+        fill="none"
+        stroke="#fff7e6"
+        strokeWidth="3"
+        strokeDasharray="5 6"
+      />
+    </g>
+  );
+  return (
+    <svg viewBox="0 0 48 42" className="h-10 w-11" aria-hidden="true">
+      <path d="M3 14v14c0 3.4 6.7 6 15 6s15-2.6 15-6V14l-15 4Z" fill="#9c1408" />
+      <path d="M3 21c4 2.6 9 4 15 4s11-1.4 15-4M3 27c4 2.6 9 4 15 4s11-1.4 15-4" stroke="#fff7e6" strokeWidth="2.6" strokeDasharray="5 6" fill="none" />
+      {chip(18, 13, 15)}
+      <path d="M24 27v7c0 2.8 5 5 11 5s11-2.2 11-5v-7l-11 3Z" fill="#9c1408" />
+      {chip(35, 26, 11)}
+    </svg>
+  );
+}
+
+function RobotIcon() {
+  return (
+    <svg viewBox="0 0 48 42" className="h-10 w-11" aria-hidden="true">
+      <path d="M24 12V5" stroke="#c8ccd4" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="24" cy="4" r="3.4" fill="#57c8ff" />
+      <rect x="2" y="19" width="5" height="11" rx="2.4" fill="#9aa0aa" />
+      <rect x="41" y="19" width="5" height="11" rx="2.4" fill="#9aa0aa" />
+      <rect x="6" y="12" width="36" height="27" rx="9" fill="#d7dbe2" />
+      <rect x="10" y="16" width="28" height="19" rx="7" fill="#141c26" />
+      <circle cx="18" cy="25.5" r="3.6" fill="#57c8ff" />
+      <circle cx="30" cy="25.5" r="3.6" fill="#57c8ff" />
+      <circle cx="19.2" cy="24.2" r="1.2" fill="#eaf7ff" />
+      <circle cx="31.2" cy="24.2" r="1.2" fill="#eaf7ff" />
+    </svg>
+  );
+}
+
+function PersonIcon() {
+  return (
+    <svg viewBox="0 0 40 42" className="h-10 w-10" aria-hidden="true">
+      <circle cx="20" cy="12" r="8" fill="#ffd95e" />
+      <ellipse cx="17" cy="9" rx="3" ry="2" fill="#fff3c4" opacity=".85" />
+      <path d="M4 40c1-10 7.6-15 16-15s15 5 16 15Z" fill="#f6c445" />
+    </svg>
+  );
+}
+
+function GasPumpIcon() {
+  return (
+    <svg viewBox="0 0 24 28" className="h-6 w-5 shrink-0" aria-hidden="true" fill="#fff7e6">
+      <path d="M4 26V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v21h-3v-3H7v3H4Zm3-19v7h5V7H7Z" />
+      <path d="M15 9l3.2 3.2a2.4 2.4 0 0 1 .7 1.7V20a2 2 0 0 0 4 0v-7.5l-3.4-4.6A1.6 1.6 0 0 0 17.3 7H15v2Z" />
+    </svg>
+  );
+}
+
+function BookIcon() {
+  return (
+    <svg viewBox="0 0 24 20" className="h-4 w-5" aria-hidden="true" fill="#ffe9bd">
+      <path d="M12 4C10 2.4 7 1.8 3 2v15c4-.2 7 .4 9 2 2-1.6 5-2.2 9-2V2c-4-.2-7 .4-9 2Zm0 2.2v10.6c-1.8-1.2-4.2-1.7-7-1.7V4.2c2.8 0 5.2.5 7 2Zm7-2v10.9c-2.8 0-5.2.5-7 1.7V6.2c1.8-1.5 4.2-2 7-2Z" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="inline h-4 w-4 -rotate-12 align-[-2px]" aria-hidden="true">
+      <path d="M3 21l1.2-4.2L16.6 4.4a2.1 2.1 0 0 1 3 0l.9.9a2.1 2.1 0 0 1 0 3L8.2 19.8 3 21Z" fill="#f6c445" />
+      <path d="M14.8 6.2l3 3" stroke="#8a5c0c" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+function GearIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" aria-hidden="true" fill="#e8b64c">
+      <path d="M12 8.2A3.8 3.8 0 1 0 12 15.8 3.8 3.8 0 0 0 12 8.2Zm9.4 5.1 2-1.5-2-3.4-2.3 1a8.6 8.6 0 0 0-1.7-1L17 5.9h-4l-.4 2.5a8.6 8.6 0 0 0-1.7 1l-2.3-1-2 3.4 2 1.5a8.8 8.8 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8.6 8.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a8.6 8.6 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a8.8 8.8 0 0 0 0-2Z" transform="scale(.92) translate(1 1)" />
+    </svg>
+  );
+}
+
+/** Parede de tábuas atrás do menu/login (não aparece na mesa de jogo). */
+function MenuBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="menu-backdrop"
+      style={{
+        backgroundImage: `linear-gradient(180deg, rgba(43,24,8,.42), rgba(43,24,8,.16) 34%, rgba(24,12,2,.55)), url(${woodImg})`,
+      }}
+    />
+  );
+}
+
+function MenuButton({
+  variant,
+  icon,
+  title,
+  titleGold = false,
+  sub,
+  onClick,
+  className = "",
+}: {
+  variant: "btn-green" | "btn-red" | "btn-goldbtn" | "btn-woodbtn";
+  icon: ReactNode;
+  title: string;
+  titleGold?: boolean;
+  sub: string;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <button type="button" onClick={onClick} className={`menu-btn ${variant} ${className}`}>
+      <span className="icon-slot" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className={`font-display btn-title ${titleGold ? "btn-title-gold" : ""}`}>
+          {title}
+        </span>
+        <span className="btn-sub">{sub}</span>
+      </span>
+    </button>
+  );
+}
+
 function HomeHeader({ onRules }: { onRules: () => void }) {
   return (
-    <>
-      <div className="relative overflow-hidden rounded-3xl border border-[#6b4423] shadow-2xl">
-        <img src={woodImg} alt="" className="h-[84px] w-full object-cover" />
-        <button
-          type="button"
-          onClick={onRules}
-          className="absolute right-3 top-3 z-10 rounded-full bg-black/55 px-3.5 py-1.5 text-xs font-extrabold text-[#ffe9bd]"
-        >
-          Regras da mesa
-        </button>
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-black/25 via-transparent to-black/45 px-4 text-center">
-          <div className="mb-2 flex gap-1.5" aria-hidden="true">
-            <TileView a={6} b={6} length={44} angle={-6} />
-            <TileView a={6} b={3} length={44} angle={5} />
+    <header className="relative">
+      <LanternIcon className="absolute -left-2 top-0 z-10 h-[74px] w-[50px]" />
+      <LanternIcon className="absolute -right-2 top-9 z-10 h-[58px] w-[40px]" />
+      <button
+        type="button"
+        onClick={onRules}
+        className="rules-pill absolute right-0 top-0 z-20 flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-extrabold"
+      >
+        <BookIcon />
+        Regras da mesa
+      </button>
+      <div className="relative mx-5 mt-7" aria-hidden="true">
+        <div className="pointer-events-none absolute -top-7 left-1/2 z-0 flex -translate-x-1/2 items-end">
+          <span className="block -rotate-[24deg]">
+            <TileView a={6} b={3} length={58} />
+          </span>
+          <span className="-ml-3 block rotate-[20deg]">
+            <TileView a={5} b={2} length={58} />
+          </span>
+        </div>
+        <div className="rope-frame relative z-10">
+          <div
+            className="sign-board"
+            style={{
+              backgroundImage: `linear-gradient(180deg, rgba(74,39,13,.34), rgba(46,24,6,.52) 60%, rgba(30,15,3,.66)), url(${woodImg})`,
+            }}
+          >
+            <h1 className="font-display title-gold">DOMINÓ</h1>
+            <p className="sign-subtitle">Quatro pontas · cinquenta · até 200</p>
+            <div className="gas-band">
+              <GasPumpIcon />
+              <span className="font-display text-[18px] tracking-[0.14em]">GASOLINA</span>
+            </div>
           </div>
-          <h1 className="font-display text-2xl text-[#fff7e6] drop-shadow-[0_3px_0_rgba(0,0,0,.55)]">
-            DOMINÓ
-          </h1>
-          <p className="text-sm font-bold text-[#ffe9bd] drop-shadow">
-            Quatro pontas · cinquenta · até 200
-          </p>
         </div>
       </div>
-      <div
-        className="relative -mt-1 flex h-7 items-center justify-center overflow-hidden rounded-b-3xl border border-t-0 border-[#5d130c]"
-        style={{ backgroundImage: `url(${barrelImg})`, backgroundSize: "cover" }}
-        aria-hidden="true"
-      >
-        <span className="font-display text-sm tracking-[0.35em] text-[#ffd9a8]/90">
-          GASOLINA
-        </span>
-      </div>
-    </>
+    </header>
   );
 }
 
 function HomeFooter() {
   return (
-    <>
-      <footer className="mt-auto flex items-end justify-between pt-8 text-[11px] font-bold text-[#ffe9bd]/70 [text-shadow:0_1px_4px_rgba(0,0,0,.8)]">
-        <span className="tracking-normal">
+    <div className="footer-table mt-auto shrink-0">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0">
+        <span className="absolute left-[4%] top-2 block -rotate-[14deg]">
+          <TileView a={6} b={6} length={96} />
+        </span>
+        <span className="absolute left-[42%] top-1 block rotate-[7deg]">
+          <TileView a={4} b={4} length={70} />
+        </span>
+        <span className="absolute right-[3%] top-3 block -rotate-[9deg]">
+          <TileView a={5} b={3} length={104} />
+        </span>
+      </div>
+      <footer className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between px-4 pb-3 text-[13px] font-bold text-[#ffe9bd] [text-shadow:0_1px_4px_rgba(0,0,0,.85)]">
+        <span className="flex items-center gap-1.5">
+          <GearIcon />
           <a href="/privacidade" className="underline underline-offset-2">
             Privacidade
           </a>
@@ -623,10 +814,9 @@ function HomeFooter() {
             Termos
           </a>
         </span>
-        <span className="tracking-[0.22em]">PONTIPLAY</span>
+        <span className="font-display pontiplay-logo text-[15px]">PONTIPLAY</span>
       </footer>
-      <div className="h-4 shrink-0" aria-hidden="true" />
-    </>
+    </div>
   );
 }
 
@@ -651,7 +841,9 @@ function EntryScreen({
   onGuestEntered: () => void;
 }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-safe pt-6">
+    <main className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-safe pt-3">
+      <MenuBackdrop />
+      <div className="relative z-10 flex flex-1 flex-col">
       <HomeHeader onRules={onRules} />
       <ContaScreen
         playerId={playerId}
@@ -665,6 +857,7 @@ function EntryScreen({
         onGuestEntered={onGuestEntered}
       />
       <HomeFooter />
+      </div>
     </main>
   );
 }
@@ -881,32 +1074,35 @@ function Home({
   );
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-safe pt-6">
+    <main className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-safe pt-3">
+      <MenuBackdrop />
+      <div className="relative z-10 flex flex-1 flex-col">
       <HomeHeader onRules={onRules} />
 
-      <div className="mt-3 flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-2">
+      <div className="account-card mt-3 flex items-center gap-3 px-3.5 py-2">
         {account?.avatarUrl ? (
           <img
             src={account.avatarUrl}
             alt=""
-            className="h-11 w-11 shrink-0 rounded-full border-2 border-[var(--brass)] object-cover"
+            className="coin-avatar h-12 w-12 shrink-0 rounded-full object-cover"
             referrerPolicy="no-referrer"
           />
         ) : (
           <span
-            className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--brass)] text-lg text-[#2b1708]"
+            className="font-display coin-avatar flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-2xl"
             aria-hidden="true"
           >
             {(account?.displayName ?? viewerName ?? displayName ?? "?").slice(0, 1).toUpperCase() || "?"}
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-extrabold leading-tight">
+          {/* Nome inteiro, sem reticências: fonte menor e quebra de linha. */}
+          <span className="block break-words text-[17px] font-extrabold leading-tight text-[#fff7e6] [text-shadow:0_2px_2px_rgba(0,0,0,.6)]">
             {account
               ? `Conta: ${account.displayName}`
               : "Entrando como visitante"}
           </span>
-          <span className="block text-xs font-semibold text-[var(--dim)]">
+          <span className="mt-0.5 block break-words text-[13px] font-semibold leading-snug text-[#f0d9ae]">
             {account
               ? `@${account.username}${account.google ? " · Google" : ""} · fichas guardadas na conta`
               : "Visitante não guarda fichas: saiu, zerou."}
@@ -916,8 +1112,12 @@ function Home({
           <button
             type="button"
             onClick={() => setScreen("conta")}
-            className="font-display rounded-full bg-[var(--accent)] px-3 py-1.5 text-[11px] text-[var(--on-accent)]"
+            className="font-display flex items-center gap-1.5 rounded-full border-2 border-[#d9a441] bg-[linear-gradient(180deg,#3ecb62,#12913a_60%,#0b6b29)] px-3 py-2 text-[12px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,.5),0_4px_8px_rgba(0,0,0,.45)] transition active:translate-y-0.5"
           >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true" fill="#fff">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c.8-4.4 4-6.5 8-6.5s7.2 2.1 8 6.5Z" />
+            </svg>
             {account ? "MINHA CONTA" : "LOGIN"}
           </button>
           {!account && (
@@ -927,7 +1127,7 @@ function Home({
                 onNotice("Você saiu como visitante. As fichas não ficam guardadas.");
                 onExitToEntry();
               }}
-              className="px-2 text-[11px] font-extrabold text-[var(--dim)] underline underline-offset-2"
+              className="px-2 text-[11px] font-extrabold text-[#f0d9ae] underline underline-offset-2"
             >
               Sair
             </button>
@@ -935,8 +1135,11 @@ function Home({
         </span>
       </div>
 
-      <label className="mt-2 block text-sm font-bold text-[var(--dim)]" htmlFor="player-name">
-        Seu nome na mesa
+      <label
+        className="mt-2.5 block text-sm font-extrabold text-[#fff3d6] [text-shadow:0_2px_3px_rgba(0,0,0,.8)]"
+        htmlFor="player-name"
+      >
+        Seu nome na mesa <PencilIcon />
       </label>
       <input
         name="name" autoComplete="nickname" maxLength={24}
@@ -944,68 +1147,58 @@ function Home({
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder={viewerName ?? "Como vão te chamar?"}
-        className="mt-1 w-full rounded-2xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-2.5 text-lg font-bold outline-none placeholder:font-semibold placeholder:text-[#a98a5f] focus:border-[var(--brass)]"
+        className="name-field mt-1.5 w-full px-4 py-2 text-lg font-extrabold outline-none placeholder:font-semibold placeholder:text-[#a98a5f]"
       />
 
       {screen === "menu" && (
         <>
-          <button
-            type="button"
+          <MenuButton
+            variant="btn-green"
+            icon={<PeopleIcon />}
+            title="MULTIPLAYER"
+            sub="Com amigos · sala com código pra convidar"
             onClick={() => setScreen("multiplayer")}
-            className="font-display mt-4 w-full rounded-3xl bg-[var(--accent)] px-5 py-2.5 text-left text-[var(--on-accent)] shadow-[0_6px_0_#1d7a36] transition active:translate-y-1 active:shadow-none"
-          >
-            <span className="block text-[22px] leading-tight">MULTIPLAYER</span>
-            <span className="mt-0.5 block font-sans text-sm font-bold opacity-80">
-              Com amigos · sala com código pra convidar
-            </span>
-          </button>
-          <button
-            type="button"
+            className="mt-3.5"
+          />
+          <MenuButton
+            variant="btn-red"
+            icon={<WifiIcon />}
+            title="ONLINE"
+            sub="Com desconhecidos · entra na fila e a mesa fecha"
             onClick={() => setScreen("online")}
-            className="font-display mt-2.5 w-full rounded-3xl bg-[var(--barrel)] px-5 py-2.5 text-left text-[#ffe9bd] shadow-[0_6px_0_rgba(0,0,0,.5)] transition active:translate-y-1 active:shadow-none"
-          >
-            <span className="block text-[22px] leading-tight">ONLINE</span>
-            <span className="mt-0.5 block font-sans text-sm font-bold opacity-85">
-              Com desconhecidos · entra na fila e a mesa fecha
-            </span>
-          </button>
-          <button
-            type="button"
+            className="mt-2"
+          />
+          <MenuButton
+            variant="btn-goldbtn"
+            icon={<ChipsIcon />}
+            title="JOGAR APOSTANDO"
+            sub={`Fichas de brincadeira · mesas de 1 a 20 fichas${myChips !== null ? ` · você tem ${myChips}` : ""}`}
             onClick={() => setScreen("apostas")}
-            className="font-display mt-2.5 w-full rounded-3xl bg-[var(--brass)] px-5 py-2.5 text-left text-[#2b1708] shadow-[0_6px_0_#8a6414] transition active:translate-y-1 active:shadow-none"
-          >
-            <span className="block text-[22px] leading-tight">JOGAR APOSTANDO</span>
-            <span className="mt-0.5 block font-sans text-sm font-bold opacity-85">
-              Fichas de brincadeira · mesas de 1 a 20 fichas
-              {myChips !== null ? ` · você tem ${myChips}` : ""}
-            </span>
-          </button>
-          <button
-            type="button"
+            className="mt-2"
+          />
+          <MenuButton
+            variant="btn-woodbtn"
+            icon={<RobotIcon />}
+            title="CONTRA ROBÔS"
+            titleGold
+            sub="Tião, Zé do Pião e Nego te esperando"
             onClick={() => setScreen("robots")}
-            className="font-display mt-2.5 w-full rounded-3xl border-2 border-[var(--brass)] bg-[#3a2410]/90 px-5 py-2.5 text-left text-[var(--brass)] shadow-[0_5px_0_rgba(0,0,0,.45)] transition active:translate-y-1 active:shadow-none"
-          >
-            <span className="block text-lg">CONTRA ROBÔS</span>
-            <span className="mt-0.5 block font-sans text-sm font-bold opacity-80">
-              Tião, Zé do Pião e Nego te esperando
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setScreen("conta")}
-            className="font-display mt-2.5 w-full rounded-3xl border-2 border-[var(--border)] bg-[#2b1708]/90 px-5 py-2.5 text-left text-[#fff3d6] shadow-[0_5px_0_rgba(0,0,0,.45)] transition active:translate-y-1 active:shadow-none"
-          >
-            <span className="block text-lg">
-              {account ? "MINHA CONTA" : "LOGIN / CADASTRO"}
-            </span>
-            <span className="mt-0.5 block font-sans text-sm font-bold opacity-80">
-              {account
+            className="mt-2"
+          />
+          <MenuButton
+            variant="btn-woodbtn"
+            icon={<PersonIcon />}
+            title={account ? "MINHA CONTA" : "LOGIN / CADASTRO"}
+            sub={
+              account
                 ? `@${account.username} · nome e fichas guardados`
                 : googleEnabled
                   ? "Guarda nome e fichas · ou entra com Google"
-                  : "Guarda seu nome e suas fichas em qualquer aparelho"}
-            </span>
-          </button>
+                  : "Guarda seu nome e suas fichas em qualquer aparelho"
+            }
+            onClick={() => setScreen("conta")}
+            className="mt-2"
+          />
 
           {rooms.length > 0 && (
             <div className="mt-6">
@@ -1017,7 +1210,7 @@ function Home({
                     type="button"
                     disabled={join.isPending}
                     onClick={() => join.mutate(room.code)}
-                    className="flex w-full items-center justify-between rounded-2xl border border-[var(--border)] bg-[#2b1708]/85 px-4 py-3 text-left"
+                    className="account-card flex w-full items-center justify-between px-4 py-3 text-left"
                   >
                     <span>
                       <span className="font-display tracking-widest text-[var(--brass)]">
@@ -1310,6 +1503,7 @@ function Home({
       )}
 
       <HomeFooter />
+      </div>
     </main>
   );
 }
