@@ -64,6 +64,39 @@ function getGuestName(playerId: string): string {
 const tileKey = (t: Tile) => `${t[0]}-${t[1]}`;
 const teamOf = (seat: number) => seat % 2;
 
+// Cor de cada dupla: Equipe A verde, Equipe B vermelha, igual ao placar.
+// Só no modo Dupla 2×2 — solo e sem pontos ficam neutros pra não confundir.
+const TEAM_STYLE = [
+  {
+    label: "EQUIPE A",
+    short: "A",
+    main: "#35d05a",
+    soft: "rgba(53,208,90,.16)",
+    deep: "rgba(20,83,45,.55)",
+    textOn: "#0b2e16",
+  },
+  {
+    label: "EQUIPE B",
+    short: "B",
+    main: "#ff5340",
+    soft: "rgba(255,83,64,.16)",
+    deep: "rgba(110,25,16,.55)",
+    textOn: "#3a0d07",
+  },
+] as const;
+
+function TeamChip({ team }: { team: number }) {
+  const style = TEAM_STYLE[team] ?? TEAM_STYLE[0];
+  return (
+    <span
+      className="font-display inline-block shrink-0 rounded-full px-1.5 py-0.5 text-[9px] leading-none tracking-wide"
+      style={{ background: style.main, color: style.textOn }}
+    >
+      {style.label}
+    </span>
+  );
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const [playerId] = useState(getPlayerId);
@@ -1702,6 +1735,20 @@ function Lobby({
     onError: onFail,
   });
 
+  const chooseTeam = useMutation({
+    mutationFn: (team: number) =>
+      api.chooseTeam({ playerId, code: view.code, team }),
+    onSuccess: ({ view: next }, team) => {
+      onView(next);
+      onNotice(
+        team === 0
+          ? "Você entrou pra Equipe A, a verde."
+          : "Você entrou pra Equipe B, a vermelha.",
+      );
+    },
+    onError: onFail,
+  });
+
   const copyCode = async () => {
     try {
       await navigator.clipboard.writeText(view.code);
@@ -1759,80 +1806,241 @@ function Lobby({
         </>
       )}
 
-      <div className="mt-6 space-y-2.5">
-        {view.seats.map((seat, i) => (
-          <div
-            key={i}
-            className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[#2b1708]/85 px-4 py-3"
-          >
-            {seat.avatarUrl ? (
-              <img
-                src={seat.avatarUrl}
-                alt=""
-                className="h-11 w-11 shrink-0 rounded-full border-2 border-[var(--brass)] object-cover"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <span
-                className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg text-[#1c1005]"
-                style={{
-                  background:
-                    seat.kind === "empty"
-                      ? "#5a4630"
-                      : view.mode === "solo"
-                        ? "#e8b64c"
-                        : teamOf(i) === 0
-                          ? "#35d05a"
-                          : "#ff7a3c",
-                }}
-                aria-hidden="true"
-              >
-                {seat.kind === "empty" ? "?" : seat.name.slice(0, 1).toUpperCase()}
-              </span>
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-bold">
-                {seat.kind === "empty" ? "Cadeira vazia" : seat.name}
-                {seat.isMe ? " (você)" : ""}
-                {voice.micSeats.has(i) && (
-                  <span
-                    className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[11px] ${
-                      voice.speaking.has(i)
-                        ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                        : "bg-white/12"
-                    }`}
-                    aria-label={voice.speaking.has(i) ? "falando agora" : "microfone ligado"}
+      {view.mode === "dupla" ? (
+        <>
+          <p className="mt-6 text-center text-sm font-bold text-[var(--dim)]">
+            Escolhe tua equipe — parceiros ficam frente a frente na mesa.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            {[0, 1].map((team) => {
+              const style = TEAM_STYLE[team] ?? TEAM_STYLE[0];
+              const idxs = [team, team + 2];
+              const humans = idxs.filter(
+                (i) => view.seats[i]?.kind === "human",
+              ).length;
+              const bots = idxs.filter(
+                (i) => view.seats[i]?.kind === "bot",
+              ).length;
+              const mine =
+                view.mySeat !== null && teamOf(view.mySeat) === team;
+              const full = humans >= 2;
+              const canChoose =
+                view.mySeat !== null && !mine && !full && !chooseTeam.isPending;
+              return (
+                <section
+                  key={team}
+                  aria-label={`${style.label}, ${humans} de 2 jogadores`}
+                  className="rounded-3xl border-2 p-3"
+                  style={{
+                    borderColor: style.main,
+                    background: `linear-gradient(180deg, ${style.soft}, rgba(43,23,8,.92))`,
+                    boxShadow: mine
+                      ? `0 0 0 2px ${style.main}, 0 10px 24px rgba(0,0,0,.45)`
+                      : "0 10px 24px rgba(0,0,0,.35)",
+                  }}
+                >
+                  <header className="flex items-center justify-between gap-1">
+                    <span
+                      className="font-display text-[13px] tracking-wide"
+                      style={{ color: style.main }}
+                    >
+                      {style.label}
+                    </span>
+                    <span className="text-[11px] font-extrabold text-[var(--dim)]">
+                      {humans}/2
+                      {bots > 0 ? ` · ${bots} robô${bots > 1 ? "s" : ""}` : ""}
+                    </span>
+                  </header>
+                  <div className="mt-2.5 space-y-2">
+                    {idxs.map((i) => {
+                      const seat = view.seats[i];
+                      if (!seat) return null;
+                      const tappable = canChoose && seat.kind !== "human";
+                      const sub =
+                        [
+                          seat.isMe ? "Você" : null,
+                          i === view.hostSeat && seat.kind === "human"
+                            ? "Dono da sala"
+                            : null,
+                          seat.kind === "bot"
+                            ? tappable
+                              ? "Robô · toca pra trocar"
+                              : "Robô"
+                            : seat.kind === "empty"
+                              ? tappable
+                                ? "Cadeira livre · toca pra entrar"
+                                : "Cadeira livre"
+                              : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Na mesa";
+                      const inner = (
+                        <>
+                          {seat.avatarUrl ? (
+                            <img
+                              src={seat.avatarUrl}
+                              alt=""
+                              className="h-10 w-10 shrink-0 rounded-full border-2 object-cover"
+                              style={{ borderColor: style.main }}
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span
+                              className="font-display flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base"
+                              style={{
+                                background:
+                                  seat.kind === "empty"
+                                    ? "rgba(255,255,255,.10)"
+                                    : style.main,
+                                color:
+                                  seat.kind === "empty"
+                                    ? "var(--dim)"
+                                    : style.textOn,
+                                border:
+                                  seat.kind === "empty"
+                                    ? `2px dashed ${style.main}`
+                                    : undefined,
+                              }}
+                              aria-hidden="true"
+                            >
+                              {seat.kind === "empty"
+                                ? "?"
+                                : seat.name.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-extrabold">
+                              {seat.kind === "empty"
+                                ? "Vaga aberta"
+                                : seat.name}
+                              {voice.micSeats.has(i) && (
+                                <span
+                                  className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[11px] ${
+                                    voice.speaking.has(i)
+                                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                                      : "bg-white/12"
+                                  }`}
+                                  aria-label={
+                                    voice.speaking.has(i)
+                                      ? "falando agora"
+                                      : "microfone ligado"
+                                  }
+                                >
+                                  🎤
+                                </span>
+                              )}
+                            </span>
+                            <span className="block text-[11px] font-semibold leading-tight text-[var(--dim)]">
+                              {sub}
+                            </span>
+                          </span>
+                        </>
+                      );
+                      const slotClass =
+                        "flex w-full items-center gap-2 rounded-2xl bg-[#1d0f04]/70 px-2.5 py-2 text-left";
+                      return tappable ? (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => chooseTeam.mutate(team)}
+                          aria-label={`Entrar na ${style.label} pela cadeira livre`}
+                          className={`${slotClass} transition active:scale-[.98]`}
+                        >
+                          {inner}
+                        </button>
+                      ) : (
+                        <div key={i} className={slotClass}>
+                          {inner}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canChoose}
+                    onClick={() => chooseTeam.mutate(team)}
+                    aria-label={
+                      mine
+                        ? `Você já está na ${style.label}`
+                        : full
+                          ? `${style.label} cheia`
+                          : `Entrar na ${style.label}`
+                    }
+                    className="font-display mt-3 w-full rounded-2xl py-2.5 text-[13px] transition active:translate-y-0.5 disabled:opacity-70"
+                    style={{
+                      background: mine || canChoose ? style.main : "rgba(255,255,255,.12)",
+                      color: mine || canChoose ? style.textOn : "var(--dim)",
+                    }}
                   >
-                    🎤
-                  </span>
-                )}
-              </span>
-              <span className="block text-xs font-semibold text-[var(--dim)]">
-                {seat.kind === "bot"
-                  ? "Robô"
-                  : seat.kind === "empty"
-                    ? "Esperando jogador…"
-                    : i === view.hostSeat
-                      ? "Dono da sala"
-                      : view.mode === "dupla" || view.mode === "sem"
-                        ? teamOf(i) === 0
-                          ? "Time A"
-                          : "Time B"
-                        : "Na mesa"}
-              </span>
-            </span>
-            {view.mode !== "solo" && seat.kind !== "empty" && (
-              <span
-                className="font-display text-xs"
-                style={{ color: teamOf(i) === 0 ? "#35d05a" : "#ff7a3c" }}
-              >
-                {teamOf(i) === 0 ? "TIME A" : "TIME B"}
-              </span>
-            )}
+                    {mine
+                      ? "Sua equipe ✓"
+                      : full
+                        ? "Equipe cheia"
+                        : view.mySeat === null
+                          ? "Você está assistindo"
+                          : `Entrar na Equipe ${style.short}`}
+                  </button>
+                </section>
+              );
+            })}
           </div>
-        ))}
-      </div>
-
+        </>
+      ) : (
+        <div className="mt-6 space-y-2.5">
+          {view.seats.map((seat, i) => (
+            <div
+              key={i}
+              className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[#2b1708]/85 px-4 py-3"
+            >
+              {seat.avatarUrl ? (
+                <img
+                  src={seat.avatarUrl}
+                  alt=""
+                  className="h-11 w-11 shrink-0 rounded-full border-2 border-[var(--brass)] object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span
+                  className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg text-[#1c1005]"
+                  style={{
+                    background: seat.kind === "empty" ? "#5a4630" : "#e8b64c",
+                  }}
+                  aria-hidden="true"
+                >
+                  {seat.kind === "empty" ? "?" : seat.name.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-bold">
+                  {seat.kind === "empty" ? "Cadeira vazia" : seat.name}
+                  {seat.isMe ? " (você)" : ""}
+                  {voice.micSeats.has(i) && (
+                    <span
+                      className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[11px] ${
+                        voice.speaking.has(i)
+                          ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                          : "bg-white/12"
+                      }`}
+                      aria-label={voice.speaking.has(i) ? "falando agora" : "microfone ligado"}
+                    >
+                      🎤
+                    </span>
+                  )}
+                </span>
+                <span className="block text-xs font-semibold text-[var(--dim)]">
+                  {seat.kind === "bot"
+                    ? "Robô"
+                    : seat.kind === "empty"
+                      ? "Esperando jogador…"
+                      : i === view.hostSeat
+                        ? "Dono da sala"
+                        : "Na mesa"}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       {isHost ? (
         <>
           <label className="mt-5 flex cursor-pointer items-center justify-between rounded-2xl border border-[var(--border)] bg-[#2b1708]/85 px-4 py-3">
@@ -1891,15 +2099,26 @@ const HAT_COLORS = [
   { hat: "#4a2f16", shirt: "#c0392b", skin: "#a06a3a" },
 ];
 
-function HatAvatar({ seat, size = 40 }: { seat: number; size?: number }) {
+function HatAvatar({
+  seat,
+  size = 40,
+  ring,
+}: {
+  seat: number;
+  size?: number;
+  ring?: string;
+}) {
   const c = HAT_COLORS[seat % 4] ?? HAT_COLORS[0];
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 48 48"
-      className="shrink-0 rounded-full border-2 border-[rgba(232,182,76,.85)]"
-      style={{ background: "linear-gradient(180deg,#bfe0f2,#7fb6d9)" }}
+      className="shrink-0 rounded-full border-2"
+      style={{
+        background: "linear-gradient(180deg,#bfe0f2,#7fb6d9)",
+        borderColor: ring ?? "rgba(232,182,76,.85)",
+      }}
       aria-hidden="true"
     >
       <path d="M10 48c1-8 7-12 14-12s13 4 14 12z" fill={c?.shirt} />
@@ -1936,17 +2155,32 @@ function SeatBadge({
   const displayName = info.isMe ? "Você" : info.name;
   const speaking = voice?.speaking.has(seat) ?? false;
   const micOn = voice?.micSeats.has(seat) ?? false;
+  // Dupla: quadro na cor da equipe (A verde, B vermelha) pra bater o olho
+  // e saber quem é parceiro. A vez continua por cima: brilho, barra do
+  // tempo e segundos. Solo/sem pontos: moldura neutra, sem cor de equipe.
+  const teamStyle =
+    view.mode === "dupla" ? (TEAM_STYLE[teamOf(seat)] ?? TEAM_STYLE[0]) : null;
   return (
     <div
-      className={`relative flex items-center gap-1.5 rounded-2xl border-2 bg-[linear-gradient(180deg,rgba(43,33,24,.97),rgba(18,12,7,.97))] py-1 pl-1 pr-2 shadow-[0_8px_18px_rgba(30,12,2,.6)] ${
-        isTurn ? "turn-glow border-[var(--accent)]" : "border-[rgba(232,182,76,.8)]"
+      className={`relative flex items-center gap-1.5 rounded-2xl border-2 py-1 pl-1 pr-2 shadow-[0_8px_18px_rgba(30,12,2,.6)] ${
+        isTurn ? "turn-glow" : ""
       } ${variant === "me" ? "w-[104px] shrink-0" : ""}`}
-      style={
-        speaking
-          ? { boxShadow: "0 0 0 2px #35d05a, 0 0 18px 5px rgba(53,208,90,.8)" }
-          : undefined
+      style={{
+        borderColor: isTurn
+          ? "#fff3d6"
+          : (teamStyle?.main ?? "rgba(232,182,76,.8)"),
+        background: teamStyle
+          ? `linear-gradient(180deg, ${teamStyle.deep}, rgba(18,12,7,.97))`
+          : "linear-gradient(180deg,rgba(43,33,24,.97),rgba(18,12,7,.97))",
+        boxShadow: speaking
+          ? "0 0 0 2px #35d05a, 0 0 18px 5px rgba(53,208,90,.8)"
+          : teamStyle
+            ? `0 0 0 1px ${teamStyle.main}, 0 8px 18px rgba(30,12,2,.6)`
+            : undefined,
+      }}
+      title={
+        teamStyle ? `${info.name} · ${teamStyle.label}` : info.name
       }
-      title={info.name}
     >
       {micOn && (
         <span
@@ -1971,16 +2205,26 @@ function SeatBadge({
           alt=""
           width={variant === "me" ? 38 : 34}
           height={variant === "me" ? 38 : 34}
-          className="shrink-0 rounded-full border-2 border-[rgba(232,182,76,.85)] object-cover"
+          className="shrink-0 rounded-full border-2 object-cover"
+          style={{ borderColor: teamStyle?.main ?? "rgba(232,182,76,.85)" }}
           referrerPolicy="no-referrer"
         />
       ) : (
-        <HatAvatar seat={seat} size={variant === "me" ? 38 : 34} />
+        <HatAvatar
+          seat={seat}
+          size={variant === "me" ? 38 : 34}
+          ring={teamStyle?.main}
+        />
       )}
       <span className="min-w-0">
         <span className="block text-[13px] font-extrabold leading-[1.05] [overflow-wrap:anywhere]">
           {displayName}
         </span>
+        {teamStyle && (
+          <span className="mt-0.5 block">
+            <TeamChip team={teamOf(seat)} />
+          </span>
+        )}
         <span className="block whitespace-nowrap text-[10px] font-bold leading-tight text-[var(--dim)]">
           {info.kind === "bot" && variant !== "side" ? "robô · " : ""}
           {count} {count === 1 ? "pedra" : "pedras"}
@@ -2184,6 +2428,20 @@ function Game({
     onSuccess: ({ view: next }) => onView(next),
     onError: onFail,
   });
+  // Trocar de equipe antes da revanche (o servidor só aceita no lobby ou
+  // com a partida encerrada, nunca no meio do jogo).
+  const chooseTeam = useMutation({
+    mutationFn: (team: number) => api.chooseTeam({ playerId, code, team }),
+    onSuccess: ({ view: next }, team) => {
+      onView(next);
+      onNotice(
+        team === 0
+          ? "Você entrou pra Equipe A, a verde, pra revanche."
+          : "Você entrou pra Equipe B, a vermelha, pra revanche.",
+      );
+    },
+    onError: onFail,
+  });
 
   const tryPlay = useCallback(
     (tile: Tile, arm: ArmId | "center") => {
@@ -2335,8 +2593,23 @@ function Game({
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-2xl border-[1.5px] border-[rgba(232,182,76,.65)] bg-[#2b1708]/92">
-            <div className="flex flex-1 items-center justify-center gap-1 py-1">
-              <span className="font-display whitespace-nowrap text-[11px] text-[#35d05a]">
+            <div
+              className="flex flex-1 items-center justify-center gap-1 py-1"
+              style={
+                view.mode === "dupla"
+                  ? { background: TEAM_STYLE[0].soft }
+                  : undefined
+              }
+            >
+              <span
+                className="font-display whitespace-nowrap text-[11px]"
+                style={{
+                  color:
+                    view.mode === "dupla"
+                      ? TEAM_STYLE[0].main
+                      : "var(--brass)",
+                }}
+              >
                 TIME A
               </span>
               <span className="font-display text-[22px] leading-none">
@@ -2357,8 +2630,23 @@ function Game({
                 ) : null}
               </span>
             </div>
-            <div className="flex flex-1 items-center justify-center gap-1 py-1">
-              <span className="font-display whitespace-nowrap text-[11px] text-[#ff7a3c]">
+            <div
+              className="flex flex-1 items-center justify-center gap-1 py-1"
+              style={
+                view.mode === "dupla"
+                  ? { background: TEAM_STYLE[1].soft }
+                  : undefined
+              }
+            >
+              <span
+                className="font-display whitespace-nowrap text-[11px]"
+                style={{
+                  color:
+                    view.mode === "dupla"
+                      ? TEAM_STYLE[1].main
+                      : "var(--brass)",
+                }}
+              >
                 TIME B
               </span>
               <span className="font-display text-[22px] leading-none">
@@ -2657,6 +2945,8 @@ function Game({
                   )}
                   onNextHand={() => nextHand.mutate()}
                   onRematch={() => rematch.mutate()}
+                  onChooseTeam={(team) => chooseTeam.mutate(team)}
+                  choosingTeam={chooseTeam.isPending}
                   onLeave={onLeave}
                   busy={nextHand.isPending || rematch.isPending}
                 />
@@ -2973,8 +3263,19 @@ function PickingBoard({
       </div>
       <div className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs font-bold text-[#ffe9bd]">
         {view.seats.map((seat, i) => (
-          <span key={i}>
-            {seat.name}: {view.handCounts[i] ?? 0}/7
+          <span
+            key={i}
+            style={
+              view.mode === "dupla"
+                ? { color: (TEAM_STYLE[teamOf(i)] ?? TEAM_STYLE[0]).main }
+                : undefined
+            }
+          >
+            {seat.name}
+            {view.mode === "dupla"
+              ? ` (${(TEAM_STYLE[teamOf(i)] ?? TEAM_STYLE[0]).label})`
+              : ""}
+            : {view.handCounts[i] ?? 0}/7
           </span>
         ))}
       </div>
@@ -2989,6 +3290,8 @@ function HandEndOverlay({
   autoSeconds,
   onNextHand,
   onRematch,
+  onChooseTeam,
+  choosingTeam,
   onLeave,
   busy,
 }: {
@@ -2998,6 +3301,8 @@ function HandEndOverlay({
   autoSeconds: number;
   onNextHand: () => void;
   onRematch: () => void;
+  onChooseTeam: (team: number) => void;
+  choosingTeam: boolean;
   onLeave: () => void;
   busy: boolean;
 }) {
@@ -3027,9 +3332,20 @@ function HandEndOverlay({
                 <div
                   key={i}
                   className="flex items-center gap-2 rounded-2xl bg-white/6 px-3 py-2"
+                  style={
+                    view.mode === "dupla"
+                      ? {
+                          borderLeft: `5px solid ${(TEAM_STYLE[teamOf(i)] ?? TEAM_STYLE[0]).main}`,
+                          background: (TEAM_STYLE[teamOf(i)] ?? TEAM_STYLE[0]).soft,
+                        }
+                      : undefined
+                  }
                 >
-                  <span className="w-24 shrink-0 truncate text-sm font-extrabold">
-                    {seat.name}
+                  <span className="w-24 shrink-0">
+                    <span className="block truncate text-sm font-extrabold">
+                      {seat.name}
+                    </span>
+                    {view.mode === "dupla" && <TeamChip team={teamOf(i)} />}
                   </span>
                   <span className="flex flex-1 flex-wrap gap-1">
                     {(result.remaining[i] ?? []).map((tile, j) => (
@@ -3050,11 +3366,23 @@ function HandEndOverlay({
           </>
         )}
         <p className="font-display mt-3 text-center text-lg">
-          {view.mode === "solo"
-            ? view.seats
-                .map((seat, i) => `${seat.name} ${view.scores[i] ?? 0}`)
-                .join(" · ")
-            : `Time A ${view.scores[0] ?? 0} × ${view.scores[1] ?? 0} Time B`}
+          {view.mode === "solo" ? (
+            view.seats
+              .map((seat, i) => `${seat.name} ${view.scores[i] ?? 0}`)
+              .join(" · ")
+          ) : view.mode === "dupla" ? (
+            <>
+              <span style={{ color: TEAM_STYLE[0].main }}>
+                Time A {view.scores[0] ?? 0}
+              </span>
+              {" × "}
+              <span style={{ color: TEAM_STYLE[1].main }}>
+                {view.scores[1] ?? 0} Time B
+              </span>
+            </>
+          ) : (
+            `Time A ${view.scores[0] ?? 0} × ${view.scores[1] ?? 0} Time B`
+          )}
         </p>
         {matchEnd && view.stake && (
           <p className="font-display mt-2 rounded-2xl bg-[#4a3208] px-3 py-2.5 text-center text-[15px] leading-snug text-[var(--brass)]">
@@ -3066,6 +3394,65 @@ function HandEndOverlay({
                 ? `Você e seu parceiro dividiram as fichas dos adversários: ${view.stake * 2} fichas pra cada um!`
                 : `Cada vencedor levou ${view.stake * 2} fichas — a entrada de volta mais metade das fichas dos adversários.`}
           </p>
+        )}
+        {matchEnd && view.mode === "dupla" && seated && (
+          <div className="mt-4">
+            <p className="text-center text-sm font-bold text-[var(--dim)]">
+              Equipes da revanche — toca pra trocar de equipe:
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {[0, 1].map((team) => {
+                const style = TEAM_STYLE[team] ?? TEAM_STYLE[0];
+                const idxs = [team, team + 2];
+                const names = idxs
+                  .map((i) => view.seats[i])
+                  .filter((s) => s && s.kind !== "empty")
+                  .map((s) => (s?.isMe ? `${s.name} (você)` : s?.name))
+                  .join(" + ");
+                const humans = idxs.filter(
+                  (i) => view.seats[i]?.kind === "human",
+                ).length;
+                const mine =
+                  view.mySeat !== null && teamOf(view.mySeat) === team;
+                const full = humans >= 2;
+                const canChoose = !mine && !full && !choosingTeam && !busy;
+                return (
+                  <button
+                    key={team}
+                    type="button"
+                    disabled={!canChoose}
+                    onClick={() => onChooseTeam(team)}
+                    aria-label={
+                      mine
+                        ? `Você já está na ${style.label}`
+                        : full
+                          ? `${style.label} cheia`
+                          : `Trocar pra ${style.label} na revanche`
+                    }
+                    className="rounded-2xl border-2 px-2 py-2.5 text-center transition active:scale-[.98] disabled:opacity-80"
+                    style={{
+                      borderColor: style.main,
+                      background: style.soft,
+                      boxShadow: mine
+                        ? `0 0 0 2px ${style.main}`
+                        : undefined,
+                    }}
+                  >
+                    <span
+                      className="font-display block text-[13px]"
+                      style={{ color: style.main }}
+                    >
+                      {style.label}
+                      {mine ? " ✓" : full ? " · cheia" : ""}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[11px] font-bold text-[var(--dim)]">
+                      {names || "Vaga aberta"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
         <div className="mt-4 flex gap-2">
           {matchEnd ? (

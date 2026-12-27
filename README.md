@@ -16,7 +16,15 @@ logado vai direto pro menu; sair da conta volta pra tela de login. O nome
 na mesa é automático: logado, é o nome do cadastro/conta (ou do Google),
 sem campo pra editar; visitante joga como "Visitante" + número curto do
 aparelho. Nas abas de modo a pessoa escolhe a meta da partida
-(100, **200** por padrão ou 300).
+(100, **200** por padrão ou 300). No modo **Dupla 2×2**, a sala de espera
+mostra as duas equipes lado a lado — **Equipe A verde** e **Equipe B
+vermelha**, 2 vagas em cada — e cada jogador toca pra entrar/trocar de
+equipe antes de a partida começar (parceiros sentam frente a frente;
+equipe cheia é recusada pelo servidor; robôs que completam cadeiras se
+rearrumam na troca). Dá pra trocar também antes da revanche. Dentro da
+partida, o quadro de cada personagem leva a moldura e o selo na cor da
+dupla, igual ao placar Time A × Time B. Todos contra todos e Sem pontos
+não têm cor de equipe.
 Logado, o nome na mesa e as fichas ficam ligados à **conta**, não ao aparelho —
 entra em outro celular e continua de onde parou. **Visitante não guarda
 fichas**: cada entrada nova como visitante começa com 100 fichas e o saldo

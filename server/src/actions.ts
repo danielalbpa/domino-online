@@ -723,6 +723,80 @@ export const Actions = {
     },
   }),
 
+  chooseTeam: defineAction({
+    description:
+      "Escolhe a equipe (A ou B) na sala de espera de uma partida em dupla, ou antes da revanche. Parceiros sentam frente a frente; máximo de 2 por equipe e ninguém troca depois que a partida começou.",
+    request: z.object({
+      playerId: playerIdField,
+      code: codeField,
+      team: z.number().int().min(0).max(1),
+    }),
+    response: z.object({ view: viewSchema }),
+    async handler(ctx, args) {
+      const me = caller(ctx, args.playerId);
+      const row = await loadRoom(ctx, args.code);
+      if (!row) throw new Error("Sala não encontrada. Confere o código.");
+      const view = await withRoom(ctx, args.code, (st) => {
+        if (st.mode !== "dupla")
+          throw new Error("Escolha de equipe é só no modo Dupla 2×2.");
+        if (st.phase !== "lobby" && st.phase !== "matchEnd")
+          throw new Error(
+            "A partida já começou — equipe só troca na sala de espera ou antes da revanche.",
+          );
+        const seat = requireSeat(st, me.id);
+        if (seat % 2 === args.team)
+          return { changed: false, result: toView(st, me.id) };
+        // Equipe é a paridade da cadeira: A = cadeiras 0 e 2, B = 1 e 3,
+        // parceiros frente a frente. Escolher equipe é mudar de cadeira.
+        const targets = [args.team, args.team + 2];
+        const emptyIdx = targets.find((i) => st.seats[i]?.kind === "empty");
+        const botIdx = targets.find((i) => st.seats[i]?.kind === "bot");
+        const idx = emptyIdx ?? botIdx;
+        if (idx === undefined)
+          throw new Error(
+            `Equipe ${args.team === 0 ? "A" : "B"} já tá cheia (2 jogadores). Escolhe a outra ou espera alguém trocar.`,
+          );
+        const mine = st.seats[seat] as (typeof st.seats)[number];
+        const displaced = st.seats[idx] as (typeof st.seats)[number];
+        st.seats[idx] = mine;
+        // Cadeira vazia: a antiga fica livre pra quem chegar. Robô na
+        // cadeira escolhida: ele troca de lugar com o jogador e vai pra
+        // outra equipe, sem duplicar nem sumir.
+        st.seats[seat] =
+          displaced.kind === "bot"
+            ? displaced
+            : { kind: "empty", playerId: null, name: "" };
+        if (st.hostSeat === seat) st.hostSeat = idx;
+        st.eventSeq += 1;
+        st.events.push({
+          id: st.eventSeq,
+          kind: "team",
+          seat: idx,
+          text: `${mine.name} entrou pra Equipe ${args.team === 0 ? "A" : "B"}.`,
+          points: 0,
+          team: args.team,
+        });
+        return { changed: true, result: toView(st, me.id) };
+      });
+      if (view.mySeat !== null) {
+        const name = view.seats[view.mySeat]?.name ?? "";
+        await syncMember(ctx, row.id, me.id, view.mySeat, name);
+        // A voz da sala segue a cadeira nova.
+        const db = ctx.db<typeof schema>();
+        await db
+          .update(schema.voicePresence)
+          .set({ seat: view.mySeat, updatedAt: Date.now() })
+          .where(
+            and(
+              eq(schema.voicePresence.roomCode, args.code.toUpperCase()),
+              eq(schema.voicePresence.playerId, me.id),
+            ),
+          );
+      }
+      return { view };
+    },
+  }),
+
   startGame: defineAction({
     description: "O dono da sala começa a partida, completando com robôs se for o caso.",
     request: z.object({ playerId: playerIdField, code: codeField, fillBots: z.boolean() }),
