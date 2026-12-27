@@ -1142,8 +1142,17 @@ function Home({
         </>
       )}
 
-      <footer className="mt-auto pt-8 text-right text-[11px] font-bold tracking-[0.22em] text-[#ffe9bd]/70 [text-shadow:0_1px_4px_rgba(0,0,0,.8)]">
-        PONTIPLAY
+      <footer className="mt-auto flex items-end justify-between pt-8 text-[11px] font-bold text-[#ffe9bd]/70 [text-shadow:0_1px_4px_rgba(0,0,0,.8)]">
+        <span className="tracking-normal">
+          <a href="/privacidade" className="underline underline-offset-2">
+            Privacidade
+          </a>
+          {" · "}
+          <a href="/termos" className="underline underline-offset-2">
+            Termos
+          </a>
+        </span>
+        <span className="tracking-[0.22em]">PONTIPLAY</span>
       </footer>
       <div className="h-4 shrink-0" aria-hidden="true" />
     </main>

@@ -23,6 +23,7 @@ import {
   upsertGoogleAccount,
 } from "./auth";
 import { randomBytes } from "node:crypto";
+import { privacyPage, termsPage } from "./privacy";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const clientDist = join(here, "..", "..", "client", "dist");
@@ -267,6 +268,19 @@ const server = createServer((req, res) => {
   if (url.pathname === "/healthz") {
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("ok");
+    return;
+  }
+  // Política de Privacidade e Termos: páginas públicas exigidas pelo
+  // Google pra publicar o app OAuth do "Entrar com Google".
+  if (
+    (url.pathname === "/privacidade" || url.pathname === "/termos") &&
+    (req.method === "GET" || req.method === "HEAD")
+  ) {
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=3600",
+    });
+    res.end(url.pathname === "/privacidade" ? privacyPage : termsPage);
     return;
   }
   if (url.pathname === "/actions" && req.method === "POST") {
