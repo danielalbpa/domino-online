@@ -2026,11 +2026,11 @@ function OpponentRack({ count, vertical }: { count: number; vertical: boolean })
           className="flex shrink-0 items-center justify-center"
           style={
             vertical
-              ? { marginTop: i === 0 ? 0 : -13, width: 19, height: 30 }
-              : { marginLeft: i === 0 ? 0 : 3, width: 17, height: 34 }
+              ? { marginTop: i === 0 ? 0 : -11, width: 16, height: 26 }
+              : { marginLeft: i === 0 ? 0 : 3, width: 15, height: 30 }
           }
         >
-          <TileBack length={vertical ? 30 : 34} angle={90} />
+          <TileBack length={vertical ? 26 : 30} angle={90} />
         </div>
       ))}
     </div>
@@ -2318,9 +2318,9 @@ function Game({
   const isHost = mySeat !== null && mySeat === view.hostSeat;
 
   return (
-    <OneScreen className="mx-auto w-full max-w-[560px] px-1.5">
+    <OneScreen className="mx-auto w-full max-w-[560px] px-0.5">
       {/* Placar: só Time A × Time B (ou solo), até a meta */}
-      <header className="flex items-center gap-1.5 pb-1 pt-1.5">
+      <header className="flex items-center gap-1.5 pb-0.5 pt-1">
         {view.mode === "solo" ? (
           <div className="flex flex-1 items-center justify-center gap-2 rounded-2xl border-[1.5px] border-[rgba(232,182,76,.65)] bg-[#2b1708]/92 px-3 py-1.5">
             <span className="font-display text-sm text-[var(--brass)]">
@@ -2425,7 +2425,7 @@ function Game({
           <div className="absolute right-1 top-0.5 z-30">
             <SeatBadge view={view} seat={topSeat} remainingMs={remainingMs} variant="top" voice={voice} />
           </div>
-          <div className="absolute left-[24%] top-[38px] z-20 -translate-x-1/2">
+          <div className="absolute left-[24%] top-[34px] z-20 -translate-x-1/2">
             <OpponentRack count={view.handCounts[topSeat] ?? 0} vertical={false} />
           </div>
           {/* Suportes dos lados nas bordas da tábua */}
@@ -2436,7 +2436,7 @@ function Game({
             <OpponentRack count={view.handCounts[leftSeat] ?? 0} vertical />
           </div>
 
-          <div className="relative z-10 flex h-full flex-col px-[14px] pt-[52px]">
+          <div className="relative z-10 flex h-full flex-col px-[7px] pt-[44px]">
             <div
               ref={boardRef}
               className="relative min-h-0 w-full flex-1 overflow-hidden rounded-[10px] border-[3px] border-[#4c2c10] shadow-[inset_0_0_0_2px_rgba(255,220,170,.12),inset_0_0_34px_rgba(43,20,2,.38),0_18px_34px_rgba(20,8,0,.55)]"
@@ -2688,11 +2688,11 @@ function Game({
             </div>
 
             <div
-              className="flex h-11 shrink-0 items-center justify-center"
+              className="flex h-8 shrink-0 items-center justify-center"
               aria-hidden="true"
             >
               <span
-                className="font-display text-[clamp(28px,8.5vw,40px)] leading-none tracking-[0.16em] text-[rgba(246,231,205,.95)]"
+                className="font-display text-[clamp(24px,7.5vw,34px)] leading-none tracking-[0.16em] text-[rgba(246,231,205,.95)]"
                 style={{
                   transform: "scaleY(1.08)",
                   textShadow: "0 2px 0 rgba(90,25,10,.65), 0 3px 10px rgba(0,0,0,.35)",
@@ -2703,7 +2703,7 @@ function Game({
             </div>
 
             {/* Lados nos cantos de baixo, mensagem da vez no meio */}
-            <div className="flex shrink-0 items-center justify-between gap-1.5 pb-2">
+            <div className="flex shrink-0 items-center justify-between gap-1.5 pb-1">
               <SeatBadge view={view} seat={rightSeat} remainingMs={remainingMs} voice={voice} />
               <p
                 className={`min-w-0 flex-1 rounded-[26px] border px-2 py-1.5 text-center text-[13px] font-extrabold leading-tight shadow-[0_8px_18px_rgba(30,12,2,.55)] ${

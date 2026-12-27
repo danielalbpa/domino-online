@@ -252,8 +252,8 @@ function buildLayout(
   const cx = bw / 2;
   const cy = bh / 2;
   const W = L / 2;
-  const gap = Math.max(1.5, L * 0.045);
-  const clear = Math.max(2.5, L * 0.1);
+  const gap = Math.max(1.2, L * 0.035);
+  const clear = Math.max(2, L * 0.07);
   const placements: Placement[] = [
     {
       arm: "center",
@@ -491,36 +491,43 @@ function computeLayout(
     prevL = prev.L * ratio;
   }
   const minDim = Math.min(bw, bh);
-  // Tamanho da pedra pensado pra regra da mesa: cada ponta põe pelo
-  // menos 4 peças retas antes de dobrar. O teto é o maior tamanho em
-  // que 4 peças retas cabem do centro até a borda (braço lateral é o
-  // mais apertado) — assim os braços se espalham pros cantos usando a
-  // tábua toda, em vez de dobrar cedo e embolar numa cruzinha no
-  // centro. A busca abaixo só encolhe o mínimo pra caber sem embolar.
-  const capStraight = Math.min((bw / 2 - 3) / 4.68, (bh / 2 - 3) / 4.43);
-  // No começo da mão a pedra pode ser bem maior: o teto só aperta
-  // conforme o braço mais comprido se aproxima das 4 retas (run =
-  // quantas retas precisam caber já contando as próximas pedras,
-  // pra o destino verde encostar). Quando
-  // algum braço chega a 3, o teto vira o capStraight e fica nele.
-  const runX = Math.min(4, Math.max(arms.E.length, arms.W.length) + 2);
-  const runY = Math.min(4, Math.max(arms.N.length, arms.S.length) + 2);
+  // Câmera perto no começo, afastando só conforme os braços crescem
+  // (pedido dele em 2026-12-27: "quando mais pedra ficam menor aí" —
+  // a pedra já nascia pequena porque o teto antecipava as 4 retas
+  // laterais desde a primeira jogada). capStraight é o piso de zoom:
+  // maior tamanho em que 4 peças retas cabem do centro até a borda
+  // lateral, então mesmo com a mesa cheia a pedra nunca vira
+  // miniatura. Acima dele, o alvo Lt só considera o braço mais
+  // comprido de cada eixo + a próxima pedra (run), não as 4 retas
+  // futuras: com 8 pedras na mesa a pedra fica ~50px, e o zoom
+  // desce aos poucos até o piso quando algum braço chega às 4 retas.
+  const capStraight = Math.min((bw / 2 - 3) / 4.64, (bh / 2 - 3) / 4.39);
+  const runX = Math.min(4, Math.max(arms.E.length, arms.W.length) + 1);
+  const runY = Math.min(4, Math.max(arms.N.length, arms.S.length) + 1);
   const capRun = Math.min(
-    (bw / 2 - 3) / (0.5 + runX * 1.045),
-    (bh / 2 - 3) / (0.25 + runY * 1.045),
+    (bw / 2 - 3) / (0.5 + runX * 1.035),
+    (bh / 2 - 3) / (0.25 + runY * 1.035),
   );
-  const Lt = Math.max(30, Math.min(100, minDim / 3.5, capRun));
+  const Lt = Math.max(capStraight, Math.min(82, minDim / 4.4, capRun));
+  // Zoom suave: nunca encolhe mais de ~8% por jogada a caminho do
+  // alvo (se a pedra nova não couber nem assim, a busca abaixo
+  // desce o necessário — mas isso é exceção, não o caminho normal).
+  const desired =
+    prevL && !resized
+      ? prevL > Lt
+        ? Math.max(Lt, prevL * 0.92)
+        : prevL
+      : Lt;
 
-  // Continuação exata: se a mesa atual (mesmo tamanho, mesmas dobras,
-  // respeitando as 4 retas e a dobra pra fora) comporta a pedra nova
-  // encostada na ponta, esse é o layout final — nenhuma pedra já
-  // baixada se mexe e o destino verde coincide com onde a pedra cai.
-  // Não vale se o tamanho atual já colapsou muito abaixo do teto
-  // (mesa antiga embolada): aí a busca abaixo remonta maior e espalhada.
-  if (prev && prevL && !resized && prevL >= capStraight * 0.82 && prevL <= Lt * 1.3) {
+  // Continuação exata no tamanho desejado: mesmas dobras guardadas,
+  // respeitando as 4 retas e a dobra pra fora, pedra nova encostada
+  // na ponta — o destino verde coincide com onde a pedra cai.
+  // Não vale se o tamanho atual já colapsou muito abaixo do piso
+  // (mesa antiga embolada): aí a busca abaixo remonta maior.
+  if (prev && prevL && !resized && prevL >= capStraight * 0.82) {
     const exact =
-      buildLayout(center, arms, bw, bh, prevL, dirs0, true, true, 4, 4, true) ??
-      buildLayout(center, arms, bw, bh, prevL, dirs0, true, false, 4, 4, true);
+      buildLayout(center, arms, bw, bh, desired, dirs0, true, true, 4, 4, true) ??
+      buildLayout(center, arms, bw, bh, desired, dirs0, true, false, 4, 4, true);
     if (exact) return exact;
   }
 
@@ -556,10 +563,10 @@ function computeLayout(
   // colapso antigo: desistir da busca e jogar tudo embolado a 27px
   // no centro de uma tábua vazia.
   let best: Built | null = null;
-  for (const floorRatio of [0.82, 0.66, 0]) {
-    const floor = Math.max(17, Lt * floorRatio);
+  for (const floorRatio of [0.9, 0.78, 0.62, 0]) {
+    const floor = Math.max(17, capStraight * floorRatio);
     for (const minFirst of [4, 3, 2, 1, 0]) {
-      for (let Lv = Lt; Lv >= floor; Lv *= 0.97) {
+      for (let Lv = desired; Lv >= floor; Lv *= 0.98) {
         best = tryAt(Lv, minFirst);
         if (best) break;
       }
@@ -568,9 +575,9 @@ function computeLayout(
     if (best) break;
   }
   if (!best) {
-    // Último recurso, sem quadrante: desce do teto aos poucos, nunca
-    // um tamanho fixo pequeno.
-    for (let Lv = Lt; !best && Lv >= 14; Lv *= 0.94)
+    // Último recurso, sem quadrante: desce do tamanho desejado aos
+    // poucos, nunca um tamanho fixo pequeno.
+    for (let Lv = desired; !best && Lv >= 14; Lv *= 0.94)
       best =
         buildLayout(center, arms, bw, bh, Lv, free, false, false, 0, 0, false) ??
         buildLayout(center, arms, bw, bh, Lv, dirs0, false, false, 0, 0, false);
@@ -644,7 +651,7 @@ export function layoutBoard(
   stablePrev = { map, L: best.L, bw, bh };
 
   const L = best.L;
-  const gap = Math.max(1.5, L * 0.045);
+  const gap = Math.max(1.2, L * 0.035);
   const ends = {} as Record<ArmId, { x: number; y: number }>;
   for (const arm of ARM_ORDER) {
     const st = best.endStates[arm];
@@ -790,8 +797,8 @@ export function ghostPlacement(
         if (c.x < 3 || c.y < 3 || c.x + c.w > bw - 3 || c.y + c.h > bh - 3)
           return false;
         if (mode === "strict" && !quadrantOk(c)) return false;
-        const gap = Math.max(1.5, len * 0.045);
-        const clear = Math.max(2.5, len * 0.1);
+        const gap = Math.max(1.2, len * 0.035);
+        const clear = Math.max(2, len * 0.07);
         for (const o of [...rects, ...extra]) {
           if (o === endRect) continue;
           const nearCenter = o.arm === "center" || o.idx === 0 || c.idx === 0;
@@ -817,7 +824,7 @@ export function ghostPlacement(
         const w2 = len / 2;
         const along = asDbl ? w2 : len;
         const across = asDbl ? len : w2;
-        const gap = Math.max(1.5, L * 0.045);
+        const gap = Math.max(1.2, L * 0.035);
         const centerPos: [number, number] = !isTurn
           ? [
               st.center[0] + d[0] * (st.along / 2 + gap + along / 2),
