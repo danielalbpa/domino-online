@@ -1,0 +1,17 @@
+# Blueprint do Render — Dominó Online (Multiplay), plano grátis.
+# No Render: New + → Blueprint → conectar este repositório do GitHub.
+services:
+  - type: web
+    name: domino-online
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Banco SQLite em arquivo. No plano grátis o disco é efêmero:
+      # salas e fichas podem zerar quando o serviço reinicia ou faz deploy.
+      - key: DATABASE_PATH
+        value: /tmp/domino-online.db
