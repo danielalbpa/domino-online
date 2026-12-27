@@ -118,11 +118,27 @@ function caller(
   };
 }
 
-function cleanName(raw: string | undefined, fallback: string | null): string {
+// Nome automático do visitante no servidor (mesma ideia do cliente):
+// "Visitante" + número curto estável do aparelho, pra diferenciar na sala.
+function guestName(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++)
+    hash = ((hash << 5) - hash + id.charCodeAt(i)) | 0;
+  return `Visitante ${String(Math.abs(hash) % 10000).padStart(4, "0")}`;
+}
+
+// Nome na mesa é automático e o servidor manda: logado, é sempre o nome do
+// cadastro/conta (ou do Google), mesmo se o cliente mandar outro nome antigo
+// guardado. Visitante usa o nome automático que o cliente gerou; sem nome,
+// o servidor gera o dele a partir do aparelho.
+function cleanName(
+  raw: string | undefined,
+  me: { id: string; name: string | null },
+): string {
+  if (me.name) return me.name.slice(0, 24);
   const name = (raw ?? "").trim().slice(0, 24);
   if (name) return name;
-  if (fallback) return fallback.slice(0, 24);
-  return "Jogador";
+  return guestName(me.id);
 }
 
 function toView(st: RoomState, playerId: string): View {
@@ -577,7 +593,7 @@ export const Actions = {
     response: z.object({ view: viewSchema }),
     async handler(ctx, args) {
       const me = caller(ctx, args.playerId);
-      const name = cleanName(args.name, me.name);
+      const name = cleanName(args.name, me);
       const db = ctx.db<typeof schema>();
       // Limpeza oportunista de salas velhas.
       await db.delete(schema.rooms).where(lt(schema.rooms.updatedAt, Date.now() - 7 * 86400_000));
@@ -615,14 +631,14 @@ export const Actions = {
     response: z.object({ view: viewSchema }),
     async handler(ctx, args) {
       const me = caller(ctx, args.playerId);
-      const name = cleanName(args.name, me.name);
+      const name = cleanName(args.name, me);
       const row = await loadRoom(ctx, args.code);
       if (!row) throw new Error("Sala não encontrada. Confere o código.");
       const view = await withRoom(ctx, args.code, (st) => {
         const already = st.seats.findIndex((s) => s.kind === "human" && s.playerId === me.id);
         if (already >= 0) {
           const seat = st.seats[already];
-          if (seat && args.name?.trim()) seat.name = name;
+          if (seat) seat.name = name;
           if (seat && me.avatarUrl) seat.avatarUrl = me.avatarUrl;
           return { changed: true, result: toView(st, me.id) };
         }
@@ -982,7 +998,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const me = caller(ctx, args.playerId);
-      const name = cleanName(args.name, me.name);
+      const name = cleanName(args.name, me);
       const target = 200;
       const db = ctx.db<typeof schema>();
       const now = Date.now();
@@ -1244,7 +1260,7 @@ export const Actions = {
     response: z.object({ view: viewSchema, chips: z.number() }),
     async handler(ctx, args) {
       const me = caller(ctx, args.playerId);
-      const name = cleanName(args.name, me.name);
+      const name = cleanName(args.name, me);
       if (!STAKE_VALUES.includes(args.stake))
         throw new Error("Essa mesa não existe. Escolhe um dos valores da tela.");
       const code = stakeTableCode(args.mode, args.stake, args.tableIndex);
@@ -1313,7 +1329,7 @@ export const Actions = {
         );
         if (already >= 0) {
           const seat = st.seats[already];
-          if (seat && args.name?.trim()) seat.name = name;
+          if (seat) seat.name = name;
           if (seat && me.avatarUrl) seat.avatarUrl = me.avatarUrl;
           return { changed: true, result: toView(st, me.id) };
         }

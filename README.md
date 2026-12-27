@@ -12,8 +12,12 @@ Ao abrir, depois da entrada animada, quem não está logado cai primeiro na
 senha pra quem tem conta, "Não tem conta? Cadastre-se" embaixo, **Entrar
 com Google** quando a credencial do Google estiver configurada (passo a
 passo abaixo) e a opção discreta **Entrar como visitante**. Quem já está
-logado vai direto pro menu; sair da conta volta pra tela de login. Logado,
-o nome na mesa e as fichas ficam ligados à **conta**, não ao aparelho —
+logado vai direto pro menu; sair da conta volta pra tela de login. O nome
+na mesa é automático: logado, é o nome do cadastro/conta (ou do Google),
+sem campo pra editar; visitante joga como "Visitante" + número curto do
+aparelho. Nas abas de modo a pessoa escolhe a meta da partida
+(100, **200** por padrão ou 300).
+Logado, o nome na mesa e as fichas ficam ligados à **conta**, não ao aparelho —
 entra em outro celular e continua de onde parou. **Visitante não guarda
 fichas**: cada entrada nova como visitante começa com 100 fichas e o saldo
 da visita anterior é descartado (recarregar no meio de uma sala não zera

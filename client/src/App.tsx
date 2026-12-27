@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { OneScreen, SafeAreaTopScrim, useSpaceViewer } from "./sdk-shim";
+import { OneScreen, SafeAreaTopScrim } from "./sdk-shim";
 import { api, SESSION_KEY, type ApiResponse } from "./api";
 
 import {
@@ -47,17 +47,30 @@ function getPlayerId(): string {
   return id;
 }
 
+// Nome automático do visitante (sem cadastro): "Visitante" + número curto
+// estável deste aparelho, pra diferenciar quem é quem na sala. Guardado no
+// aparelho e reaproveitado silenciosamente; não há campo pra editar.
+function getGuestName(playerId: string): string {
+  const saved = localStorage.getItem("domino-guest-name");
+  if (saved) return saved;
+  let hash = 0;
+  for (let i = 0; i < playerId.length; i++)
+    hash = ((hash << 5) - hash + playerId.charCodeAt(i)) | 0;
+  const name = `Visitante ${String(Math.abs(hash) % 10000).padStart(4, "0")}`;
+  localStorage.setItem("domino-guest-name", name);
+  return name;
+}
+
 const tileKey = (t: Tile) => `${t[0]}-${t[1]}`;
 const teamOf = (seat: number) => seat % 2;
 
 export function App() {
   const queryClient = useQueryClient();
-  const viewer = useSpaceViewer();
   const [playerId] = useState(getPlayerId);
   const [code, setCode] = useState<string | null>(() =>
     localStorage.getItem("domino-room"),
   );
-  const [name, setName] = useState(() => localStorage.getItem("domino-name") ?? "");
+  const [guestName] = useState(() => getGuestName(playerId));
   const [notice, setNotice] = useState("");
   const [showRules, setShowRules] = useState(false);
   const [introDone, setIntroDone] = useState(false);
@@ -76,10 +89,6 @@ export function App() {
     setMuted(mutedState);
     localStorage.setItem("domino-muted", mutedState ? "1" : "0");
   }, [mutedState]);
-
-  useEffect(() => {
-    if (!name && viewer?.you?.name) setName(viewer.you.name);
-  }, [viewer, name]);
 
   useEffect(() => {
     if (!notice) return;
@@ -112,16 +121,9 @@ export function App() {
   });
   const account = auth.data?.account ?? null;
 
-  // Logou (inclusive voltando do Google): o nome na mesa vem da conta.
-  const lastAccountRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (account && lastAccountRef.current !== account.username) {
-      lastAccountRef.current = account.username;
-      setName(account.displayName);
-      localStorage.setItem("domino-name", account.displayName);
-    }
-    if (!account) lastAccountRef.current = null;
-  }, [account]);
+  // Nome na mesa é automático: o nome do cadastro/conta (ou do Google).
+  // Visitante usa o nome automático do aparelho. Sem campo pra editar.
+  const tableName = account?.displayName ?? guestName;
 
   const profile = useQuery({
     queryKey: ["profile", playerId],
@@ -207,12 +209,7 @@ export function App() {
       ) : !code ? (
         <Home
           playerId={playerId}
-          name={name}
-          setName={(n) => {
-            setName(n);
-            localStorage.setItem("domino-name", n);
-          }}
-          viewerName={viewer?.you?.name ?? profile.data?.viewerName ?? null}
+          name={tableName}
           account={account}
           googleEnabled={auth.data?.googleEnabled ?? false}
           onAuthChange={() => {
@@ -671,14 +668,6 @@ function BookIcon() {
   );
 }
 
-function PencilIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="inline h-4 w-4 -rotate-12 align-[-2px]" aria-hidden="true">
-      <path d="M3 21l1.2-4.2L16.6 4.4a2.1 2.1 0 0 1 3 0l.9.9a2.1 2.1 0 0 1 0 3L8.2 19.8 3 21Z" fill="#f6c445" />
-      <path d="M14.8 6.2l3 3" stroke="#8a5c0c" strokeWidth="1.8" />
-    </svg>
-  );
-}
 
 function GearIcon() {
   return (
@@ -836,8 +825,6 @@ function EntryScreen({
 function Home({
   playerId,
   name,
-  setName,
-  viewerName,
   account,
   googleEnabled,
   onAuthChange,
@@ -849,9 +836,8 @@ function Home({
   onRules,
 }: {
   playerId: string;
+  // Nome automático na mesa: nome da conta, ou "Visitante NNNN" sem cadastro.
   name: string;
-  setName: (n: string) => void;
-  viewerName: string | null;
   account: ApiResponse<typeof api, "authStatus">["account"];
   googleEnabled: boolean;
   onAuthChange: () => void;
@@ -871,13 +857,13 @@ function Home({
   const [joinCode, setJoinCode] = useState("");
   const [searching, setSearching] = useState(false);
   const [waitingCount, setWaitingCount] = useState(1);
-  const displayName = name.trim() || viewerName || "";
+  const displayName = name;
 
   const create = useMutation({
     mutationFn: (quickStart: boolean) =>
       api.createRoom({
         playerId,
-        name: displayName || undefined,
+        name: displayName,
         mode,
         target,
         fillBots: true,
@@ -888,7 +874,7 @@ function Home({
   });
   const join = useMutation({
     mutationFn: (code: string) =>
-      api.joinRoom({ playerId, name: displayName || undefined, code }),
+      api.joinRoom({ playerId, name: displayName, code }),
     onSuccess: ({ view }) => onEnter(view),
     onError: (e) => onNotice(e instanceof Error ? e.message : "Não deu pra entrar."),
   });
@@ -896,7 +882,7 @@ function Home({
     mutationFn: () =>
       api.joinQueue({
         playerId,
-        name: displayName || undefined,
+        name: displayName,
         mode: mode === "solo" ? "solo" : "dupla",
       }),
     onSuccess: (result) => {
@@ -941,7 +927,7 @@ function Home({
     mutationFn: (args: { stake: number; tableIndex: number }) =>
       api.joinStakeTable({
         playerId,
-        name: displayName || undefined,
+        name: displayName,
         mode: stakeMode,
         stake: args.stake,
         tableIndex: args.tableIndex,
@@ -978,7 +964,7 @@ function Home({
   const modePicker = (
     <>
       <div
-        className={`mt-4 grid gap-2 ${modeOptions.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}
+        className={`mt-3 grid gap-2 ${modeOptions.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}
         role="radiogroup"
         aria-label="Modo de jogo"
       >
@@ -1003,7 +989,7 @@ function Home({
         ))}
       </div>
       {screen !== "online" && mode !== "sem" && (
-        <div className="mt-3 flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[#2b1708]/85 px-4 py-2.5">
+        <div className="mt-2.5 flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[#2b1708]/85 px-4 py-2">
           <span className="text-sm font-bold">Partida até</span>
           <div className="flex gap-1.5" role="radiogroup" aria-label="Pontos da partida">
             {[100, 200, 300].map((t) => (
@@ -1024,7 +1010,7 @@ function Home({
         </div>
       )}
       {screen === "online" && (
-        <p className="mt-3 text-center text-sm font-bold text-[var(--dim)]">
+        <p className="mt-2.5 text-center text-sm font-bold text-[var(--dim)]">
           Partida até 200 pontos
         </p>
       )}
@@ -1038,7 +1024,7 @@ function Home({
         if (searching) cancelSearch();
         setScreen("menu");
       }}
-      className="mt-4 self-start rounded-full bg-white/10 px-4 py-2 text-sm font-bold"
+      className="mt-3 self-start rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold"
     >
       ← Voltar
     </button>
@@ -1050,6 +1036,7 @@ function Home({
       <div className="relative z-10 flex flex-1 flex-col">
       <HomeHeader onRules={onRules} />
 
+      {screen === "menu" && (
       <div className="account-card mt-2 flex items-center gap-2.5 px-3 py-1.5">
         {account?.avatarUrl ? (
           <img
@@ -1063,7 +1050,7 @@ function Home({
             className="font-display coin-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg"
             aria-hidden="true"
           >
-            {(account?.displayName ?? viewerName ?? displayName ?? "?").slice(0, 1).toUpperCase() || "?"}
+            {(account?.displayName ?? displayName).slice(0, 1).toUpperCase() || "?"}
           </span>
         )}
         <span className="min-w-0 flex-1">
@@ -1076,7 +1063,7 @@ function Home({
           <span className="acct-sub mt-0.5 block text-[12px] font-semibold leading-snug text-[#f0d9ae]">
             {account
               ? `@${account.username}${account.google ? " · Google" : ""} · fichas guardadas`
-              : "Visitante não guarda fichas: saiu, zerou."}
+              : `${displayName} · não guarda fichas: saiu, zerou.`}
           </span>
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1">
@@ -1106,20 +1093,7 @@ function Home({
         </span>
       </div>
 
-      <label
-        className="mt-2 block text-[13px] font-extrabold text-[#fff3d6] [text-shadow:0_2px_3px_rgba(0,0,0,.8)]"
-        htmlFor="player-name"
-      >
-        Seu nome na mesa <PencilIcon />
-      </label>
-      <input
-        name="name" autoComplete="nickname" maxLength={24}
-        id="player-name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder={viewerName ?? "Como vão te chamar?"}
-        className="name-field mt-1 w-full px-3.5 py-1.5 text-base font-extrabold outline-none placeholder:font-semibold placeholder:text-[#a98a5f]"
-      />
+      )}
 
       {screen === "menu" && (
         <>
@@ -1219,7 +1193,7 @@ function Home({
       {screen === "multiplayer" && (
         <>
           {backButton}
-          <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">MULTIPLAYER</h2>
+          <h2 className="font-display mt-2 text-2xl text-[#fff3d6]">MULTIPLAYER</h2>
           <p className="text-sm font-bold text-[var(--dim)]">
             Joga com amigos: cria a sala e manda o código, ou entra pelo código deles.
           </p>
@@ -1228,11 +1202,11 @@ function Home({
             type="button"
             disabled={create.isPending}
             onClick={() => create.mutate(false)}
-            className="font-display mt-5 w-full rounded-3xl bg-[var(--accent)] py-4 text-lg text-[var(--on-accent)] shadow-[0_6px_0_#1d7a36] transition active:translate-y-1 active:shadow-none disabled:opacity-60"
+            className="font-display mt-4 w-full rounded-3xl bg-[var(--accent)] py-3.5 text-lg text-[var(--on-accent)] shadow-[0_6px_0_#1d7a36] transition active:translate-y-1 active:shadow-none disabled:opacity-60"
           >
             Criar sala pros amigos
           </button>
-          <div className="mt-4 flex gap-2">
+          <div className="mt-3 flex gap-2">
             <input
               name="code" autoComplete="off" maxLength={5}
               aria-label="Código da sala"
@@ -1259,7 +1233,7 @@ function Home({
       {screen === "online" && (
         <>
           {backButton}
-          <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">ONLINE</h2>
+          <h2 className="font-display mt-2 text-2xl text-[#fff3d6]">ONLINE</h2>
           <p className="text-sm font-bold text-[var(--dim)]">
             Sem código: entra na fila e a mesa fecha com quem também tá procurando.
           </p>
@@ -1315,7 +1289,7 @@ function Home({
       {screen === "apostas" && (
         <>
           {backButton}
-          <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">JOGAR APOSTANDO</h2>
+          <h2 className="font-display mt-2 text-2xl text-[#fff3d6]">JOGAR APOSTANDO</h2>
           <div className="mt-2 rounded-2xl border border-[var(--brass)]/60 bg-[#2b1708]/90 px-4 py-3">
             <p className="flex items-center justify-between gap-2">
               <span className="font-display text-[var(--brass)]">
@@ -1457,7 +1431,7 @@ function Home({
       {screen === "robots" && (
         <>
           {backButton}
-          <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">CONTRA ROBÔS</h2>
+          <h2 className="font-display mt-2 text-2xl text-[#fff3d6]">CONTRA ROBÔS</h2>
           <p className="text-sm font-bold text-[var(--dim)]">
             Pra treinar sozinho, sem esperar ninguém.
           </p>
