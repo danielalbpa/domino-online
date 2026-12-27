@@ -24,6 +24,7 @@ import { Intro } from "./intro";
 import { setMuted, sounds } from "./sound";
 import { useVoiceChat, type VoiceChat } from "./voice";
 import woodImg from "./assets/wood";
+import menuBgImg from "./assets/menu-bg";
 import dirtImg from "./assets/dirt";
 import barrelImg from "./assets/barrel-red";
 
@@ -385,18 +386,18 @@ function ContaScreen({
   if (account) {
     return (
       <>
-        <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">MINHA CONTA</h2>
-        <div className="account-card mt-3 flex items-center gap-3 px-4 py-3">
+        <h2 className="font-display mt-2 text-xl text-[#fff3d6]">MINHA CONTA</h2>
+        <div className="account-card mt-2 flex items-center gap-3 px-3.5 py-2.5">
           {account.avatarUrl ? (
             <img
               src={account.avatarUrl}
               alt=""
-              className="coin-avatar h-14 w-14 shrink-0 rounded-full object-cover"
+              className="coin-avatar h-12 w-12 shrink-0 rounded-full object-cover"
               referrerPolicy="no-referrer"
             />
           ) : (
             <span
-              className="font-display coin-avatar flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-2xl"
+              className="font-display coin-avatar flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-xl"
               aria-hidden="true"
             >
               {account.displayName.slice(0, 1).toUpperCase()}
@@ -422,7 +423,7 @@ function ContaScreen({
           type="button"
           disabled={logout.isPending}
           onClick={() => logout.mutate()}
-          className="menu-btn btn-red font-display mt-5 justify-center py-3.5 text-lg disabled:opacity-60"
+          className="menu-btn btn-red font-display mt-4 justify-center py-3 text-base disabled:opacity-60"
         >
           Sair da conta
         </button>
@@ -431,11 +432,11 @@ function ContaScreen({
   }
 
   const inputClass =
-    "name-field mt-1 w-full px-4 py-3 text-lg font-extrabold outline-none placeholder:font-semibold placeholder:text-[#a98a5f]";
+    "name-field mt-1 w-full px-4 py-2.5 text-base font-extrabold outline-none placeholder:font-semibold placeholder:text-[#a98a5f]";
 
   return (
     <>
-      <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">
+      <h2 className="font-display mt-2 text-xl text-[#fff3d6]">
         {tab === "criar" ? "CRIAR CONTA" : "ENTRAR"}
       </h2>
       <p className="text-sm font-bold text-[var(--dim)]">
@@ -450,7 +451,7 @@ function ContaScreen({
           if (!submit.isPending) submit.mutate();
         }}
       >
-        <label className="mt-4 block text-sm font-bold text-[var(--dim)]" htmlFor="auth-username">
+        <label className="mt-3 block text-sm font-bold text-[var(--dim)]" htmlFor="auth-username">
           Nome de usuário
         </label>
         <input
@@ -464,7 +465,7 @@ function ContaScreen({
           placeholder="ex.: danielpontes"
           className={inputClass}
         />
-        <label className="mt-3 block text-sm font-bold text-[var(--dim)]" htmlFor="auth-password">
+        <label className="mt-2.5 block text-sm font-bold text-[var(--dim)]" htmlFor="auth-password">
           Senha
         </label>
         <input
@@ -486,7 +487,7 @@ function ContaScreen({
         <button
           type="submit"
           disabled={submit.isPending || username.trim().length < 3 || password.length < 6}
-          className="menu-btn btn-green font-display mt-5 justify-center py-4 text-lg disabled:opacity-50"
+          className="menu-btn btn-green font-display mt-4 justify-center py-3 text-base disabled:opacity-50"
         >
           {submit.isPending
             ? "Um instante…"
@@ -496,7 +497,7 @@ function ContaScreen({
         </button>
       </form>
 
-      <p className="mt-4 text-center text-sm font-bold text-[var(--dim)]">
+      <p className="mt-3 text-center text-sm font-bold text-[var(--dim)]">
         {tab === "entrar" ? (
           <>
             Não tem conta?{" "}
@@ -530,14 +531,14 @@ function ContaScreen({
 
       {googleEnabled && (
         <>
-          <div className="mt-5 flex items-center gap-3" aria-hidden="true">
+          <div className="mt-4 flex items-center gap-3" aria-hidden="true">
             <span className="h-px flex-1 bg-[var(--border)]" />
             <span className="text-xs font-extrabold text-[var(--dim)]">OU</span>
             <span className="h-px flex-1 bg-[var(--border)]" />
           </div>
           <a
             href={`/auth/google?guest=${encodeURIComponent(playerId)}`}
-            className="font-display mt-4 flex w-full items-center justify-center gap-3 rounded-[20px] border-2 border-[#d9a441] bg-[linear-gradient(180deg,#fffdf4,#f3e3bc)] py-3.5 text-lg text-[#2b1708] shadow-[inset_0_1px_0_#fff,0_5px_0_rgba(0,0,0,.45),0_10px_18px_rgba(0,0,0,.35)] transition active:translate-y-1"
+            className="font-display mt-3 flex w-full items-center justify-center gap-3 rounded-[20px] border-2 border-[#d9a441] bg-[linear-gradient(180deg,#fffdf4,#f3e3bc)] py-3 text-base text-[#2b1708] shadow-[inset_0_1px_0_#fff,0_5px_0_rgba(0,0,0,.45),0_10px_18px_rgba(0,0,0,.35)] transition active:translate-y-1"
           >
             <span
               className="flex h-7 w-7 items-center justify-center rounded-full bg-white font-sans text-lg font-extrabold shadow"
@@ -554,7 +555,7 @@ function ContaScreen({
       )}
 
       {entry && (
-        <div className="mt-6 border-t border-[var(--border)] pt-4 text-center">
+        <div className="mt-4 border-t border-[var(--border)] pt-3 text-center">
           <button
             type="button"
             disabled={enterGuest.isPending}
@@ -574,24 +575,9 @@ function ContaScreen({
 }
 
 /* Ícones do menu (SVG próprio, estilo dourado da referência). */
-function LanternIcon({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 72" className={`lantern ${className}`} aria-hidden="true">
-      <path d="M24 2v6" stroke="#1c1410" strokeWidth="3" strokeLinecap="round" />
-      <path d="M12 16 L24 7 L36 16 L33 20 H15 Z" fill="#241a12" />
-      <rect x="14" y="20" width="20" height="34" rx="4" fill="#3a2a16" />
-      <rect x="17" y="23" width="14" height="28" rx="3" fill="#ffb84d" />
-      <ellipse cx="24" cy="38" rx="4.5" ry="8" fill="#fff3c4" />
-      <path d="M17 23v28M31 23v28M14 37h20" stroke="#241a12" strokeWidth="2.4" />
-      <rect x="12" y="54" width="24" height="5" rx="2" fill="#241a12" />
-      <path d="M18 59h12l-2 6h-8Z" fill="#241a12" />
-    </svg>
-  );
-}
-
 function PeopleIcon() {
   return (
-    <svg viewBox="0 0 48 40" className="h-9 w-11" aria-hidden="true">
+    <svg viewBox="0 0 48 40" className="h-8 w-10" aria-hidden="true">
       <circle cx="10" cy="14" r="6" fill="#d99a1e" />
       <path d="M1 34c0-7 4-11 9-11s9 4 9 11Z" fill="#d99a1e" />
       <circle cx="38" cy="14" r="6" fill="#d99a1e" />
@@ -605,7 +591,7 @@ function PeopleIcon() {
 
 function WifiIcon() {
   return (
-    <svg viewBox="0 0 48 40" className="h-9 w-11" aria-hidden="true" fill="none" stroke="#fff7e6" strokeLinecap="round">
+    <svg viewBox="0 0 48 40" className="h-8 w-10" aria-hidden="true" fill="none" stroke="#fff7e6" strokeLinecap="round">
       <path d="M6 15a26 26 0 0 1 36 0" strokeWidth="5.5" />
       <path d="M13 23a16 16 0 0 1 22 0" strokeWidth="5.5" />
       <circle cx="24" cy="32" r="4" fill="#fff7e6" stroke="none" />
@@ -631,7 +617,7 @@ function ChipsIcon() {
     </g>
   );
   return (
-    <svg viewBox="0 0 48 42" className="h-10 w-11" aria-hidden="true">
+    <svg viewBox="0 0 48 42" className="h-9 w-10" aria-hidden="true">
       <path d="M3 14v14c0 3.4 6.7 6 15 6s15-2.6 15-6V14l-15 4Z" fill="#9c1408" />
       <path d="M3 21c4 2.6 9 4 15 4s11-1.4 15-4M3 27c4 2.6 9 4 15 4s11-1.4 15-4" stroke="#fff7e6" strokeWidth="2.6" strokeDasharray="5 6" fill="none" />
       {chip(18, 13, 15)}
@@ -643,7 +629,7 @@ function ChipsIcon() {
 
 function RobotIcon() {
   return (
-    <svg viewBox="0 0 48 42" className="h-10 w-11" aria-hidden="true">
+    <svg viewBox="0 0 48 42" className="h-9 w-10" aria-hidden="true">
       <path d="M24 12V5" stroke="#c8ccd4" strokeWidth="3" strokeLinecap="round" />
       <circle cx="24" cy="4" r="3.4" fill="#57c8ff" />
       <rect x="2" y="19" width="5" height="11" rx="2.4" fill="#9aa0aa" />
@@ -660,7 +646,7 @@ function RobotIcon() {
 
 function PersonIcon() {
   return (
-    <svg viewBox="0 0 40 42" className="h-10 w-10" aria-hidden="true">
+    <svg viewBox="0 0 40 42" className="h-9 w-9" aria-hidden="true">
       <circle cx="20" cy="12" r="8" fill="#ffd95e" />
       <ellipse cx="17" cy="9" rx="3" ry="2" fill="#fff3c4" opacity=".85" />
       <path d="M4 40c1-10 7.6-15 16-15s15 5 16 15Z" fill="#f6c445" />
@@ -670,7 +656,7 @@ function PersonIcon() {
 
 function GasPumpIcon() {
   return (
-    <svg viewBox="0 0 24 28" className="h-6 w-5 shrink-0" aria-hidden="true" fill="#fff7e6">
+    <svg viewBox="0 0 24 28" className="h-5 w-4 shrink-0" aria-hidden="true" fill="#fff7e6">
       <path d="M4 26V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v21h-3v-3H7v3H4Zm3-19v7h5V7H7Z" />
       <path d="M15 9l3.2 3.2a2.4 2.4 0 0 1 .7 1.7V20a2 2 0 0 0 4 0v-7.5l-3.4-4.6A1.6 1.6 0 0 0 17.3 7H15v2Z" />
     </svg>
@@ -702,14 +688,19 @@ function GearIcon() {
   );
 }
 
-/** Parede de tábuas atrás do menu/login (não aparece na mesa de jogo). */
+/**
+ * Plano de fundo do menu/login: imagem do usuário (parede de tábuas,
+ * lampiões, corda/pedras no topo e mesa com pedras embaixo). Não aparece
+ * na mesa de jogo. Estica pra tela toda pra composição não cortar os
+ * lampiões nas laterais do celular.
+ */
 function MenuBackdrop() {
   return (
     <div
       aria-hidden="true"
       className="menu-backdrop"
       style={{
-        backgroundImage: `linear-gradient(180deg, rgba(43,24,8,.42), rgba(43,24,8,.16) 34%, rgba(24,12,2,.55)), url(${woodImg})`,
+        backgroundImage: `linear-gradient(180deg, rgba(43,24,8,.10), transparent 30%, transparent 72%, rgba(24,12,2,.28)), url(${menuBgImg})`,
       }}
     />
   );
@@ -750,25 +741,16 @@ function MenuButton({
 function HomeHeader({ onRules }: { onRules: () => void }) {
   return (
     <header className="relative">
-      <LanternIcon className="absolute -left-2 top-0 z-10 h-[74px] w-[50px]" />
-      <LanternIcon className="absolute -right-2 top-9 z-10 h-[58px] w-[40px]" />
       <button
         type="button"
         onClick={onRules}
-        className="rules-pill absolute right-0 top-0 z-20 flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-extrabold"
+        className="rules-pill absolute right-0 top-0 z-20 flex items-center gap-1 px-2.5 py-1 text-[12px] font-extrabold"
       >
         <BookIcon />
         Regras da mesa
       </button>
-      <div className="relative mx-5 mt-7" aria-hidden="true">
-        <div className="pointer-events-none absolute -top-7 left-1/2 z-0 flex -translate-x-1/2 items-end">
-          <span className="block -rotate-[24deg]">
-            <TileView a={6} b={3} length={58} />
-          </span>
-          <span className="-ml-3 block rotate-[20deg]">
-            <TileView a={5} b={2} length={58} />
-          </span>
-        </div>
+      {/* Placa abaixo das pedras/corda do fundo, sem cobrir os lampiões. */}
+      <div className="sign-wrap relative">
         <div className="rope-frame relative z-10">
           <div
             className="sign-board"
@@ -780,7 +762,7 @@ function HomeHeader({ onRules }: { onRules: () => void }) {
             <p className="sign-subtitle">Quatro pontas · cinquenta · até 200</p>
             <div className="gas-band">
               <GasPumpIcon />
-              <span className="font-display text-[18px] tracking-[0.14em]">GASOLINA</span>
+              <span className="font-display text-[16px] tracking-[0.14em]">GASOLINA</span>
             </div>
           </div>
         </div>
@@ -791,19 +773,8 @@ function HomeHeader({ onRules }: { onRules: () => void }) {
 
 function HomeFooter() {
   return (
-    <div className="footer-table mt-auto shrink-0">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0">
-        <span className="absolute left-[4%] top-2 block -rotate-[14deg]">
-          <TileView a={6} b={6} length={96} />
-        </span>
-        <span className="absolute left-[42%] top-1 block rotate-[7deg]">
-          <TileView a={4} b={4} length={70} />
-        </span>
-        <span className="absolute right-[3%] top-3 block -rotate-[9deg]">
-          <TileView a={5} b={3} length={104} />
-        </span>
-      </div>
-      <footer className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between px-4 pb-3 text-[13px] font-bold text-[#ffe9bd] [text-shadow:0_1px_4px_rgba(0,0,0,.85)]">
+    <div className="menu-footer mt-auto shrink-0">
+      <footer className="relative z-10 flex items-end justify-between px-1 pb-1 pt-2 text-[13px] font-bold text-[#ffe9bd] [text-shadow:0_1px_4px_rgba(0,0,0,.9)]">
         <span className="flex items-center gap-1.5">
           <GearIcon />
           <a href="/privacidade" className="underline underline-offset-2">
@@ -1079,32 +1050,32 @@ function Home({
       <div className="relative z-10 flex flex-1 flex-col">
       <HomeHeader onRules={onRules} />
 
-      <div className="account-card mt-3 flex items-center gap-3 px-3.5 py-2">
+      <div className="account-card mt-2 flex items-center gap-2.5 px-3 py-1.5">
         {account?.avatarUrl ? (
           <img
             src={account.avatarUrl}
             alt=""
-            className="coin-avatar h-12 w-12 shrink-0 rounded-full object-cover"
+            className="coin-avatar h-9 w-9 shrink-0 rounded-full object-cover"
             referrerPolicy="no-referrer"
           />
         ) : (
           <span
-            className="font-display coin-avatar flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-2xl"
+            className="font-display coin-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg"
             aria-hidden="true"
           >
             {(account?.displayName ?? viewerName ?? displayName ?? "?").slice(0, 1).toUpperCase() || "?"}
           </span>
         )}
         <span className="min-w-0 flex-1">
-          {/* Nome inteiro, sem reticências: fonte menor e quebra de linha. */}
-          <span className="block break-words text-[17px] font-extrabold leading-tight text-[#fff7e6] [text-shadow:0_2px_2px_rgba(0,0,0,.6)]">
+          {/* Nome inteiro numa linha, sem reticências e sem quebrar a palavra. */}
+          <span className="acct-name block whitespace-nowrap font-extrabold leading-tight text-[#fff7e6] [text-shadow:0_2px_2px_rgba(0,0,0,.6)]">
             {account
               ? `Conta: ${account.displayName}`
               : "Entrando como visitante"}
           </span>
-          <span className="mt-0.5 block break-words text-[13px] font-semibold leading-snug text-[#f0d9ae]">
+          <span className="acct-sub mt-0.5 block text-[12px] font-semibold leading-snug text-[#f0d9ae]">
             {account
-              ? `@${account.username}${account.google ? " · Google" : ""} · fichas guardadas na conta`
+              ? `@${account.username}${account.google ? " · Google" : ""} · fichas guardadas`
               : "Visitante não guarda fichas: saiu, zerou."}
           </span>
         </span>
@@ -1112,9 +1083,9 @@ function Home({
           <button
             type="button"
             onClick={() => setScreen("conta")}
-            className="font-display flex items-center gap-1.5 rounded-full border-2 border-[#d9a441] bg-[linear-gradient(180deg,#3ecb62,#12913a_60%,#0b6b29)] px-3 py-2 text-[12px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,.5),0_4px_8px_rgba(0,0,0,.45)] transition active:translate-y-0.5"
+            className="font-display flex items-center gap-1 rounded-full border-2 border-[#d9a441] bg-[linear-gradient(180deg,#3ecb62,#12913a_60%,#0b6b29)] px-2.5 py-1.5 text-[11px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,.5),0_4px_8px_rgba(0,0,0,.45)] transition active:translate-y-0.5"
           >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true" fill="#fff">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true" fill="#fff">
               <circle cx="12" cy="8" r="4" />
               <path d="M4 21c.8-4.4 4-6.5 8-6.5s7.2 2.1 8 6.5Z" />
             </svg>
@@ -1136,7 +1107,7 @@ function Home({
       </div>
 
       <label
-        className="mt-2.5 block text-sm font-extrabold text-[#fff3d6] [text-shadow:0_2px_3px_rgba(0,0,0,.8)]"
+        className="mt-2 block text-[13px] font-extrabold text-[#fff3d6] [text-shadow:0_2px_3px_rgba(0,0,0,.8)]"
         htmlFor="player-name"
       >
         Seu nome na mesa <PencilIcon />
@@ -1147,7 +1118,7 @@ function Home({
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder={viewerName ?? "Como vão te chamar?"}
-        className="name-field mt-1.5 w-full px-4 py-2 text-lg font-extrabold outline-none placeholder:font-semibold placeholder:text-[#a98a5f]"
+        className="name-field mt-1 w-full px-3.5 py-1.5 text-base font-extrabold outline-none placeholder:font-semibold placeholder:text-[#a98a5f]"
       />
 
       {screen === "menu" && (
@@ -1158,7 +1129,7 @@ function Home({
             title="MULTIPLAYER"
             sub="Com amigos · sala com código pra convidar"
             onClick={() => setScreen("multiplayer")}
-            className="mt-3.5"
+            className="mt-2.5"
           />
           <MenuButton
             variant="btn-red"
@@ -1166,7 +1137,7 @@ function Home({
             title="ONLINE"
             sub="Com desconhecidos · entra na fila e a mesa fecha"
             onClick={() => setScreen("online")}
-            className="mt-2"
+            className="mt-1.5"
           />
           <MenuButton
             variant="btn-goldbtn"
@@ -1174,7 +1145,7 @@ function Home({
             title="JOGAR APOSTANDO"
             sub={`Fichas de brincadeira · mesas de 1 a 20 fichas${myChips !== null ? ` · você tem ${myChips}` : ""}`}
             onClick={() => setScreen("apostas")}
-            className="mt-2"
+            className="mt-1.5"
           />
           <MenuButton
             variant="btn-woodbtn"
@@ -1183,7 +1154,7 @@ function Home({
             titleGold
             sub="Tião, Zé do Pião e Nego te esperando"
             onClick={() => setScreen("robots")}
-            className="mt-2"
+            className="mt-1.5"
           />
           <MenuButton
             variant="btn-woodbtn"
@@ -1197,11 +1168,11 @@ function Home({
                   : "Guarda seu nome e suas fichas em qualquer aparelho"
             }
             onClick={() => setScreen("conta")}
-            className="mt-2"
+            className="mt-1.5"
           />
 
           {rooms.length > 0 && (
-            <div className="mt-6">
+            <div className="mt-4">
               <h2 className="text-sm font-bold text-[var(--dim)]">Suas mesas</h2>
               <div className="mt-2 space-y-2">
                 {rooms.map((room) => (
