@@ -215,6 +215,8 @@ interface ArmState {
   across: number;
   rect: Rect;
   prevDbl: boolean;
+  seg: number; // pedras já postas no trecho atual
+  folds: number; // dobras já feitas neste braço
 }
 interface Placement extends Rect {
   a: number;
@@ -243,6 +245,9 @@ function buildLayout(
   dirs: Dirs,
   confined: boolean,
   strict: boolean,
+  minFirst = 0,
+  minSeg = 0,
+  outward = false,
 ): { placements: Placement[]; dirs: Dirs; L: number; endStates: Record<ArmId, ArmState> } | null {
   const cx = bw / 2;
   const cy = bh / 2;
@@ -343,6 +348,8 @@ function buildLayout(
       across: horiz ? W : L,
       rect: placements[0] as Rect,
       prevDbl: false,
+      seg: 0,
+      folds: 0,
     };
   }
   const tasks: [ArmId, number][] = [];
@@ -367,48 +374,35 @@ function buildLayout(
     ct.arm = arm;
     ct.idx = idx;
     const stored = dirs[arm][idx];
+    // Regra da mesa: cada ponta põe pelo menos 4 peças retas antes de
+    // dobrar (minFirst no trecho inicial, minSeg nos seguintes) e a
+    // dobra é sempre pra fora, no próprio canto: depois da primeira,
+    // só dobra de novo já perto da borda pra onde o trecho caminha —
+    // nunca volta pra dentro embolando no centro (o laço da direita).
+    const turnAllowed =
+      (state.folds === 0 ? idx >= minFirst : state.seg >= minSeg) &&
+      (!outward ||
+        state.folds === 0 ||
+        (state.center[0] - cx) * state.dir[0] +
+          (state.center[1] - cy) * state.dir[1] >
+          (state.dir[0] !== 0 ? bw : bh) * 0.24);
     let tries: Cand[];
     if (stored) {
       const c =
         stored === dirName(state.dir)
           ? cs
-          : stored === dirName(left)
+          : stored === dirName(left) && turnAllowed
             ? ct
             : null;
       tries = c ? [c] : [];
     } else {
+      // Reto primeiro, sempre: a dobra só entra quando seguir reto não
+      // cabe (nada de dobrar cedo por preferência).
       tries = [cs, ct];
       // A dobra não cai numa carroça nem logo depois dela, pra
       // carroça ficar atravessada na fileira.
-      if (strict && (idx === 0 || dbl || state.prevDbl)) tries = [cs];
-      else if (
-        idx === arms[arm].length - 1 &&
-        fits(arm, cs, state.rect) &&
-        fits(arm, ct, state.rect)
-      ) {
-        const look = (cand: Cand): number => {
-          const ns: ArmState = {
-            center: [cand.cx, cand.cy],
-            dir: cand.dir,
-            along,
-            across,
-            rect: cand,
-            prevDbl: dbl,
-          };
-          rects.push(cand);
-          const l2: [number, number] = [cand.dir[1], -cand.dir[0]];
-          const n1 = candidate(ns, cand.dir, false, L, W);
-          n1.arm = arm;
-          n1.idx = idx + 1;
-          const n2 = candidate(ns, l2, true, L, W);
-          n2.arm = arm;
-          n2.idx = idx + 1;
-          const ok = fits(arm, n1, cand) || fits(arm, n2, cand) ? 1 : 0;
-          rects.pop();
-          return ok;
-        };
-        if (look(ct) > look(cs)) tries = [ct, cs];
-      }
+      if (!turnAllowed || (strict && (idx === 0 || dbl || state.prevDbl)))
+        tries = [cs];
     }
     for (const cand of tries) {
       if (!fits(arm, cand, state.rect)) continue;
@@ -426,6 +420,8 @@ function buildLayout(
       });
       outDirs[arm][idx] = dirName(cand.dir);
       const saved = states[arm];
+      const turned =
+        cand.dir[0] !== state.dir[0] || cand.dir[1] !== state.dir[1];
       states[arm] = {
         center: [cand.cx, cand.cy],
         dir: cand.dir,
@@ -433,6 +429,8 @@ function buildLayout(
         across,
         rect: cand,
         prevDbl: dbl,
+        seg: turned ? 1 : state.seg + 1,
+        folds: state.folds + (turned ? 1 : 0),
       };
       if (dfs(ti + 1)) {
         endStates[arm] = states[arm];
@@ -488,145 +486,101 @@ function computeLayout(
 ): Built | null {
   const resized = prev !== null && (prev.bw !== bw || prev.bh !== bh);
   let prevL: number | null = null;
-  let prevMap: Record<string, Rect> | null = null;
   if (prev) {
     const ratio = Math.min(bw / prev.bw, bh / prev.bh);
     prevL = prev.L * ratio;
-    prevMap = {};
-    for (const [k, q] of Object.entries(prev.map)) {
-      prevMap[k] = {
-        arm: q.arm,
-        idx: q.idx,
-        x: (q.x * bw) / prev.bw,
-        y: (q.y * bh) / prev.bh,
-        w: q.w * ratio,
-        h: q.h * ratio,
-      };
-    }
   }
-  const placed =
-    1 + ARM_ORDER.reduce((sum, arm) => sum + arms[arm].length, 0);
-  const longest = Math.max(...ARM_ORDER.map((arm) => arms[arm].length));
-  const n = Math.min(28, placed + 1);
   const minDim = Math.min(bw, bh);
-  // Câmera perto como no jogo antigo: pedra grande no começo da mão e
-  // afastando bem pouco conforme a mesa enche. O alvo é generoso de
-  // propósito — quem manda no tamanho final é a busca de encaixe abaixo
-  // (desce de pouquinho até caber sem embolar nem sair da tábua), então
-  // a pedra fica do maior tamanho que a tábua aguenta em cada jogada.
-  const Lmax = Math.max(56, Math.min(100, minDim / 3.5));
-  let Lt = Math.max(Lmax * Math.pow(11 / (n + 10), 0.34), minDim / 8);
-  Lt = Math.min(Lt, Math.max(30, minDim / (3.4 + 0.45 * longest)));
-  Lt = Math.min(Lmax, Math.max(30, Lt));
-  // Durante a mão o tamanho quase não encolhe preventivamente: no
-  // máximo 1% por jogada rumo ao alvo, e só desce mais (na busca
-  // abaixo) quando a mesa não cabe. Assim a pedra fica grande por
-  // mais tempo, o zoom afasta devagar e o destino verde encosta na
-  // ponta praticamente na mesma escala das pedras da mesa.
-  const LtTarget = Lt;
-  if (prevL && !resized) Lt = Math.min(prevL, Math.max(Lt, prevL * 0.99));
-  // Continuação exata: se a mesa atual (mesmo tamanho, mesmas dobras)
-  // comporta a pedra nova encostada na ponta, esse é o layout final —
-  // nenhuma pedra já baixada se mexe e o zoom não encolhe. É isso que
-  // faz o destino verde, calculado sobre a mesa que está na tela,
-  // coincidir com onde a pedra realmente cai. Só vale enquanto o
-  // tamanho atual está perto do alvo do zoom; muito acima dele os
-  // braços batem no canto da tábua e o destino some, então a busca
-  // abaixo encolhe/redobra como antes.
-  if (prev && prevL && !resized && prevL <= Math.max(LtTarget * 1.12, 30)) {
+  // Tamanho da pedra pensado pra regra da mesa: cada ponta põe pelo
+  // menos 4 peças retas antes de dobrar. O teto é o maior tamanho em
+  // que 4 peças retas cabem do centro até a borda (braço lateral é o
+  // mais apertado) — assim os braços se espalham pros cantos usando a
+  // tábua toda, em vez de dobrar cedo e embolar numa cruzinha no
+  // centro. A busca abaixo só encolhe o mínimo pra caber sem embolar.
+  const capStraight = Math.min((bw / 2 - 3) / 4.68, (bh / 2 - 3) / 4.43);
+  // No começo da mão a pedra pode ser bem maior: o teto só aperta
+  // conforme o braço mais comprido se aproxima das 4 retas (run =
+  // quantas retas precisam caber já contando as próximas pedras,
+  // pra o destino verde encostar). Quando
+  // algum braço chega a 3, o teto vira o capStraight e fica nele.
+  const runX = Math.min(4, Math.max(arms.E.length, arms.W.length) + 2);
+  const runY = Math.min(4, Math.max(arms.N.length, arms.S.length) + 2);
+  const capRun = Math.min(
+    (bw / 2 - 3) / (0.5 + runX * 1.045),
+    (bh / 2 - 3) / (0.25 + runY * 1.045),
+  );
+  const Lt = Math.max(30, Math.min(100, minDim / 3.5, capRun));
+
+  // Continuação exata: se a mesa atual (mesmo tamanho, mesmas dobras,
+  // respeitando as 4 retas e a dobra pra fora) comporta a pedra nova
+  // encostada na ponta, esse é o layout final — nenhuma pedra já
+  // baixada se mexe e o destino verde coincide com onde a pedra cai.
+  // Não vale se o tamanho atual já colapsou muito abaixo do teto
+  // (mesa antiga embolada): aí a busca abaixo remonta maior e espalhada.
+  if (prev && prevL && !resized && prevL >= capStraight * 0.82 && prevL <= Lt * 1.3) {
     const exact =
-      buildLayout(center, arms, bw, bh, prevL, dirs0, true, true) ??
-      buildLayout(center, arms, bw, bh, prevL, dirs0, true, false) ??
-      buildLayout(center, arms, bw, bh, prevL, dirs0, false, false);
+      buildLayout(center, arms, bw, bh, prevL, dirs0, true, true, 4, 4, true) ??
+      buildLayout(center, arms, bw, bh, prevL, dirs0, true, false, 4, 4, true);
     if (exact) return exact;
   }
-  const Ls: number[] = [];
-  for (let a = 0; a < 80; a++) {
-    const L = Lt * Math.pow(0.965, a);
-    if (L < 25) break;
-    Ls.push(L);
-  }
-  if (!Ls.length) Ls.push(Math.max(12, Lt));
 
-  const tryBuild = (Lv: number, dirs: Dirs, confined: boolean): Built | null =>
-    buildLayout(center, arms, bw, bh, Lv, dirs, confined, true) ??
-    buildLayout(center, arms, bw, bh, Lv, dirs, confined, false);
-  const disruption = (res: Built): number => {
-    if (!prevMap) return Math.max(0, Lt - res.L) * 7;
-    let maxd = 0;
-    let sum = 0;
-    let cnt = 0;
-    for (const p of res.placements) {
-      const q = prevMap[`${p.arm}:${p.idx}`];
-      if (!q) continue;
-      const d = Math.hypot(
-        p.x + p.w / 2 - (q.x + q.w / 2),
-        p.y + p.h / 2 - (q.y + q.h / 2),
-      );
-      if (d > maxd) maxd = d;
-      sum += d;
-      cnt++;
+  const free = emptyDirs();
+  // Conjuntos de caminho, do mais estável pro mais livre: dobras
+  // guardadas, redobrar só a ponta que cresceu, redobrar tudo.
+  const dirSets: Dirs[] = [dirs0];
+  if (newArm && arms[newArm].length > 1) {
+    const refold: Dirs = {
+      E: [...dirs0.E],
+      N: [...dirs0.N],
+      W: [...dirs0.W],
+      S: [...dirs0.S],
+    };
+    refold[newArm] = refold[newArm].map(() => null);
+    dirSets.push(refold);
+  }
+  dirSets.push(free);
+
+  const tryAt = (Lv: number, minFirst: number): Built | null => {
+    for (const dirs of dirSets) {
+      const r =
+        buildLayout(center, arms, bw, bh, Lv, dirs, true, true, minFirst, minFirst, true) ??
+        buildLayout(center, arms, bw, bh, Lv, dirs, true, false, minFirst, minFirst, true);
+      if (r) return r;
     }
-    res.maxMove = maxd;
-    // Encolher a pedra custa caro: prefere redobrar a ponta do braço
-    // (pedras se ajeitam) a deixar a mesa miúda no meio da tábua.
-    return (
-      maxd * 0.6 +
-      1.2 * (cnt ? sum / cnt : 0) +
-      Math.max(0, Lt - res.L) * 7 +
-      Math.max(0, 30 - res.L) * 4
-    );
+    return null;
   };
 
-  const ms = [0];
-  if (newArm) {
-    const len = arms[newArm].length;
-    for (const m of [1, 2, 3, 4, 6, 9, len])
-      if (m >= 1 && m <= len && !ms.includes(m)) ms.push(m);
-  }
-  const candidates: Built[] = [];
-  for (const m of ms) {
-    let dirs = dirs0;
-    if (m > 0 && newArm) {
-      dirs = {
-        E: [...dirs0.E],
-        N: [...dirs0.N],
-        W: [...dirs0.W],
-        S: [...dirs0.S],
-      };
-      for (let i = arms[newArm].length - m; i < arms[newArm].length; i++)
-        dirs[newArm][i] = null;
-    }
-    for (const Lv of Ls) {
-      const r = tryBuild(Lv, dirs, true);
-      if (r) {
-        r.refold = m;
-        r.cost = disruption(r);
-        candidates.push(r);
-        break;
-      }
-    }
-  }
+  // Primeiro tenta manter as 4 retas encolhendo só um pouco; se não
+  // couber, relaxa a regra o mínimo (3, 2, 1, 0 retas — o mais perto
+  // de 4 que der) antes de aceitar pedra bem menor. Nunca mais o
+  // colapso antigo: desistir da busca e jogar tudo embolado a 27px
+  // no centro de uma tábua vazia.
   let best: Built | null = null;
-  if (candidates.length) {
-    candidates.sort((x, y) => (x.cost ?? 0) - (y.cost ?? 0));
-    best = candidates[0] ?? null;
-  } else {
-    best = buildLayout(center, arms, bw, bh, Math.min(27, Lt), dirs0, false, false);
-    for (let L2 = 24; !best && L2 >= 12; L2 -= 2)
-      best = buildLayout(center, arms, bw, bh, L2, dirs0, false, false);
-    if (!best) {
-      const free = emptyDirs();
-      for (let L3 = Lt; !best && L3 >= 12; L3 *= 0.94)
-        best = buildLayout(center, arms, bw, bh, L3, free, L3 > 26, false);
-      if (best) best.snap = true;
+  for (const floorRatio of [0.82, 0.66, 0]) {
+    const floor = Math.max(17, Lt * floorRatio);
+    for (const minFirst of [4, 3, 2, 1, 0]) {
+      for (let Lv = Lt; Lv >= floor; Lv *= 0.97) {
+        best = tryAt(Lv, minFirst);
+        if (best) break;
+      }
+      if (best) break;
     }
+    if (best) break;
   }
-  if (best) {
-    if ((best.refold ?? 0) > 0 && (best.maxMove ?? 0) > best.L * 0.6)
-      best.snap = true;
-    if (resized || !prev) best.snap = true;
+  if (!best) {
+    // Último recurso, sem quadrante: desce do teto aos poucos, nunca
+    // um tamanho fixo pequeno.
+    for (let Lv = Lt; !best && Lv >= 14; Lv *= 0.94)
+      best =
+        buildLayout(center, arms, bw, bh, Lv, free, false, false, 0, 0, false) ??
+        buildLayout(center, arms, bw, bh, Lv, dirs0, false, false, 0, 0, false);
+    if (best) best.snap = true;
   }
+  if (best && (resized || !prev)) best.snap = true;
+  // Remontagem que mexe muito nas pedras baixadas entra de uma vez
+  // (snap), sem deslizar embolado pela tábua.
+  if (best && prev && prevL && Math.abs(best.L - prevL) > prevL * 0.12)
+    best.snap = true;
   return best;
 }
 
@@ -805,7 +759,22 @@ export function ghostPlacement(
         across: last ? (lastDbl ? L : W) : horiz ? W : L,
         rect: endRect,
         prevDbl: lastDbl,
+        seg: 0,
+        folds: 0,
       };
+      // Trecho/dobras atuais do braço, pra regra das 4 retas valer
+      // também no destino verde.
+      {
+        let prevDir: DirName | null = null;
+        for (let i = 0; i < idx; i++) {
+          const d = stableDirs[arm][i] ?? ARM_DIR[arm];
+          if (prevDir !== null && d !== prevDir) {
+            state.folds++;
+            state.seg = 1;
+          } else state.seg++;
+          prevDir = d;
+        }
+      }
       const quadrantOk = (c: Rect): boolean => {
         if (arm === "E") return c.x >= cx + W * 0.7 && c.y + c.h <= cy + L / 2 + 1;
         if (arm === "W") return c.x + c.w <= cx - W * 0.7 && c.y >= cy - L / 2 - 1;
@@ -879,33 +848,23 @@ export function ghostPlacement(
         };
       };
       const left: [number, number] = [state.dir[1], -state.dir[0]];
-      // Mesma ordem de tentativa do layout da jogada: reto primeiro,
-      // dobra à esquerda depois; dobra não cai em carroça nem logo
-      // depois dela; se os dois cabem, prefere o que deixa saída pra
-      // próxima pedra.
+      // Mesma ordem do layout da jogada: reto primeiro; dobra só com
+      // 4 retas no trecho, pra fora perto da borda, e nunca em
+      // carroça nem logo depois dela.
+      const turnAllowed =
+        (state.folds === 0 ? idx >= 4 : state.seg >= 4) &&
+        (state.folds === 0 ||
+          (state.center[0] - cx) * state.dir[0] +
+            (state.center[1] - cy) * state.dir[1] >
+            (state.dir[0] !== 0 ? bw : bh) * 0.24) &&
+        idx > 0 &&
+        !dbl &&
+        !state.prevDbl;
       for (const factor of [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58]) {
         const len = L * factor;
         const cs = makeCand(state, state.dir, false, len);
         const ct = makeCand(state, left, true, len);
-        let order = [cs, ct];
-        if (idx === 0 || dbl || state.prevDbl) order = [cs, ct].slice(0, 1).concat(ct);
-        else if (fitsAt(cs, len, []) && fitsAt(ct, len, [])) {
-          const look = (cand: Cand): number => {
-            const ns: ArmState = {
-              center: [cand.cx, cand.cy],
-              dir: cand.dir,
-              along: cand.along,
-              across: cand.across,
-              rect: cand,
-              prevDbl: dbl,
-            };
-            const l2: [number, number] = [cand.dir[1], -cand.dir[0]];
-            const n1 = makeCand(ns, cand.dir, false, len, false);
-            const n2 = makeCand(ns, l2, true, len, false);
-            return fitsAt(n1, len, [cand]) || fitsAt(n2, len, [cand]) ? 1 : 0;
-          };
-          if (look(ct) > look(cs)) order = [ct, cs];
-        }
+        const order = turnAllowed ? [cs, ct] : [cs];
         // Antes de encolher o fantasma, aceita encostar no tamanho da
         // mesa mesmo cruzando um pouquinho o quadrante do braço ou
         // chegando perto de outra fileira — continua encostado na
