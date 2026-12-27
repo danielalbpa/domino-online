@@ -6,12 +6,19 @@ online, mesas de fichas **fictícias** (sem dinheiro de verdade, sem compra,
 sem saque, sem Pix), microfone só dentro da sala e a entrada animada com
 o nome **PONTIPLAY** no cantinho — tudo igual.
 
-Tem **login/cadastro** no menu (botão LOGIN / CADASTRO): conta com nome de
-usuário e senha, e **Entrar com Google** quando a credencial do Google
-estiver configurada (passo a passo abaixo). Logado, o nome na mesa e as
-fichas ficam ligados à **conta**, não ao aparelho — entra em outro celular
-e continua de onde parou. Quem não quer conta joga como visitante mesmo,
-escolhendo o nome na mesa. A senha é guardada só como hash forte com sal
+Ao abrir, depois da entrada animada, quem não está logado cai primeiro na
+**tela de login** — só depois de acessar aparecem as opções de jogar
+(MULTIPLAYER, ONLINE, JOGAR APOSTANDO, CONTRA ROBÔS). Na tela: usuário e
+senha pra quem tem conta, "Não tem conta? Cadastre-se" embaixo, **Entrar
+com Google** quando a credencial do Google estiver configurada (passo a
+passo abaixo) e a opção discreta **Entrar como visitante**. Quem já está
+logado vai direto pro menu; sair da conta volta pra tela de login. Logado,
+o nome na mesa e as fichas ficam ligados à **conta**, não ao aparelho —
+entra em outro celular e continua de onde parou. **Visitante não guarda
+fichas**: cada entrada nova como visitante começa com 100 fichas e o saldo
+da visita anterior é descartado (recarregar no meio de uma sala não zera
+nem perde a cadeira; logar/cadastrar na mesma sessão migra fichas e
+cadeira pra conta). A senha é guardada só como hash forte com sal
 (scrypt), nunca em texto puro.
 
 ## ⚠️ O servidor dorme (plano grátis)

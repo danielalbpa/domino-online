@@ -87,8 +87,9 @@ const PRIVACY_BODY = `
   <h2>Quais dados guardamos</h2>
   <p><strong>Visitante (sem conta):</strong> um identificador aleatório gerado
   no seu aparelho, o nome que você digita pra sentar na mesa e o saldo de
-  fichas ligado a esse identificador. Isso fica guardado no aparelho e no
-  servidor do jogo.</p>
+  fichas da visita atual. Visitante não guarda fichas: a cada entrada nova
+  como visitante, o saldo recomeça em 100 fichas e o saldo anterior é
+  descartado. Isso fica guardado no aparelho e no servidor do jogo.</p>
   <p><strong>Conta com nome e senha:</strong> nome de usuário, nome na mesa,
   saldo de fichas e a senha apenas como hash forte com sal (scrypt) — nem a
   PONTIPLAY consegue ver sua senha. A sessão de login fica guardada no seu

@@ -474,6 +474,47 @@ export const Actions = {
     },
   }),
 
+  enterAsGuest: defineAction({
+    description:
+      "Entra como visitante: cada entrada nova começa com 100 fichas e o saldo da visita anterior é descartado. Conta logada não é afetada.",
+    request: z.object({ playerId: playerIdField }),
+    response: z.object({ chips: z.number() }),
+    async handler(ctx, args) {
+      // Nunca mexe na carteira de uma conta logada.
+      if (ctx.account)
+        throw new Error("Você já está logado na conta. Pra jogar como visitante, sai da conta primeiro.");
+      if (!args.playerId || args.playerId.length < 8)
+        throw new Error("Não consegui identificar este aparelho. Recarrega a página e tenta de novo.");
+      const guestId = `guest:${args.playerId}`;
+      const db = ctx.db<typeof schema>();
+      // Se o visitante ainda está sentado numa mesa de fichas (ex.: fechou o
+      // jogo no meio e a cadeira/entrada continuam valendo), não zera: as
+      // fichas daquela mesa precisam continuar contando até o fim dela.
+      const memberRows = await db
+        .select()
+        .from(schema.roomMembers)
+        .where(eq(schema.roomMembers.playerId, guestId));
+      for (const member of memberRows) {
+        const rows = await db
+          .select()
+          .from(schema.rooms)
+          .where(eq(schema.rooms.id, member.roomId))
+          .limit(1);
+        const row = rows[0];
+        if (!row) continue;
+        const st = JSON.parse(row.state) as RoomState;
+        if (st.stake && st.seats.some((s) => s.playerId === guestId))
+          return { chips: await ensureWallet(ctx, guestId) };
+      }
+      await ensureWallet(ctx, guestId);
+      await db
+        .update(schema.wallets)
+        .set({ chips: START_CHIPS, updatedAt: Date.now() })
+        .where(eq(schema.wallets.playerId, guestId));
+      return { chips: START_CHIPS };
+    },
+  }),
+
   getProfile: defineAction({
     description: "Retorna o nome do perfil de quem abriu e as salas onde a pessoa está sentada.",
     request: z.object({ playerId: playerIdField }),

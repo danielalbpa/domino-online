@@ -59,6 +59,13 @@ export function App() {
   const [notice, setNotice] = useState("");
   const [showRules, setShowRules] = useState(false);
   const [introDone, setIntroDone] = useState(false);
+  // Porta de entrada: quem não está logado cai na tela de login antes do
+  // menu. Visitante que já entrou nesta sessão contínua (sessionStorage
+  // sobrevive a recarregar a página, mas não a fechar o jogo) segue direto
+  // pro menu; quem está numa sala (code guardado) volta pra mesa sem login.
+  const [guestEntered, setGuestEntered] = useState(
+    () => sessionStorage.getItem("domino-guest-entered") === "1",
+  );
   const [mutedState, setMutedState] = useState(
     () => localStorage.getItem("domino-muted") === "1",
   );
@@ -171,7 +178,31 @@ export function App() {
       }}
     >
       <SafeAreaTopScrim backgroundColor="rgba(24,13,4,.9)" />
-      {!code ? (
+      {!code && !account && !guestEntered ? (
+        auth.isPending && localStorage.getItem(SESSION_KEY) ? (
+          // Tem sessão guardada: espera confirmar a conta antes de mostrar
+          // login ou menu (não força login de novo em quem já está logado).
+          <div className="flex min-h-dvh items-center justify-center px-6 text-center">
+            <p className="font-display text-lg text-[var(--brass)]">Chegando na mesa…</p>
+          </div>
+        ) : (
+          <EntryScreen
+            playerId={playerId}
+            googleEnabled={auth.data?.googleEnabled ?? false}
+            onAuthChange={() => {
+              void queryClient.invalidateQueries({ queryKey: ["auth"] });
+              void queryClient.invalidateQueries({ queryKey: ["profile"] });
+            }}
+            onNotice={setNotice}
+            onRules={() => setShowRules(true)}
+            onGuestEntered={() => {
+              sessionStorage.setItem("domino-guest-entered", "1");
+              setGuestEntered(true);
+              void queryClient.invalidateQueries({ queryKey: ["profile"] });
+            }}
+          />
+        )
+      ) : !code ? (
         <Home
           playerId={playerId}
           name={name}
@@ -185,6 +216,10 @@ export function App() {
           onAuthChange={() => {
             void queryClient.invalidateQueries({ queryKey: ["auth"] });
             void queryClient.invalidateQueries({ queryKey: ["profile"] });
+          }}
+          onExitToEntry={() => {
+            sessionStorage.removeItem("domino-guest-entered");
+            setGuestEntered(false);
           }}
           chips={profile.data?.chips ?? null}
           rooms={profile.data?.rooms ?? []}
@@ -276,6 +311,9 @@ function ContaScreen({
   onAuthChange,
   onNotice,
   onDone,
+  entry = false,
+  onGuestEntered,
+  onLogout,
 }: {
   playerId: string;
   account: ApiResponse<typeof api, "authStatus">["account"];
@@ -284,6 +322,10 @@ function ContaScreen({
   onAuthChange: () => void;
   onNotice: (msg: string) => void;
   onDone: () => void;
+  // entry: tela de entrada do jogo (antes do menu), com opção de visitante.
+  entry?: boolean;
+  onGuestEntered?: () => void;
+  onLogout?: () => void;
 }) {
   const [tab, setTab] = useState<"entrar" | "criar">("entrar");
   const [username, setUsername] = useState("");
@@ -318,8 +360,24 @@ function ContaScreen({
     onSettled: () => {
       localStorage.removeItem(SESSION_KEY);
       onAuthChange();
-      onNotice("Você saiu da conta. Pode continuar jogando como visitante.");
-      onDone();
+      onNotice("Você saiu da conta. Suas fichas continuam guardadas nela.");
+      // Sair da conta volta pra tela de entrada/login.
+      if (onLogout) onLogout();
+      else onDone();
+    },
+  });
+
+  const enterGuest = useMutation({
+    mutationFn: () => api.enterAsGuest({ playerId }),
+    onSuccess: ({ chips: guestChips }) => {
+      onNotice(
+        `Entrou como visitante com ${guestChips} fichas. Visitante não guarda fichas: saiu, zerou.`,
+      );
+      onGuestEntered?.();
+    },
+    onError: (e) => {
+      sounds.error();
+      setError(e instanceof Error ? e.message : "Não deu agora. Tenta de novo.");
     },
   });
 
@@ -376,38 +434,14 @@ function ContaScreen({
 
   return (
     <>
-      <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">LOGIN / CADASTRO</h2>
+      <h2 className="font-display mt-3 text-2xl text-[#fff3d6]">
+        {tab === "criar" ? "CRIAR CONTA" : "ENTRAR"}
+      </h2>
       <p className="text-sm font-bold text-[var(--dim)]">
-        Com conta, seu nome e suas fichas ficam guardados e valem em qualquer
-        aparelho. Sem conta também joga, como visitante.
+        {tab === "criar"
+          ? "Cria sua conta: seu nome e suas fichas ficam guardados e valem em qualquer aparelho."
+          : "Quem tem conta entra com usuário e senha: nome e fichas guardados em qualquer aparelho."}
       </p>
-
-      <div className="mt-4 grid grid-cols-2 gap-2" role="tablist" aria-label="Entrar ou criar conta">
-        {(
-          [
-            { id: "entrar", label: "Entrar" },
-            { id: "criar", label: "Criar conta" },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => {
-              setTab(t.id);
-              setError("");
-            }}
-            className={`font-display rounded-2xl border px-2 py-3 text-center transition ${
-              tab === t.id
-                ? "border-[var(--accent)] bg-[#173d1e] shadow-[0_0_16px_rgba(53,208,90,.35)]"
-                : "border-[var(--border)] bg-[#2b1708]/85"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
 
       <form
         onSubmit={(e) => {
@@ -461,6 +495,38 @@ function ContaScreen({
         </button>
       </form>
 
+      <p className="mt-4 text-center text-sm font-bold text-[var(--dim)]">
+        {tab === "entrar" ? (
+          <>
+            Não tem conta?{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setTab("criar");
+                setError("");
+              }}
+              className="font-extrabold text-[var(--brass)] underline underline-offset-2"
+            >
+              Cadastre-se
+            </button>
+          </>
+        ) : (
+          <>
+            Já tem conta?{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setTab("entrar");
+                setError("");
+              }}
+              className="font-extrabold text-[var(--brass)] underline underline-offset-2"
+            >
+              Entrar
+            </button>
+          </>
+        )}
+      </p>
+
       {googleEnabled && (
         <>
           <div className="mt-5 flex items-center gap-3" aria-hidden="true">
@@ -485,7 +551,121 @@ function ContaScreen({
           </p>
         </>
       )}
+
+      {entry && (
+        <div className="mt-6 border-t border-[var(--border)] pt-4 text-center">
+          <button
+            type="button"
+            disabled={enterGuest.isPending}
+            onClick={() => enterGuest.mutate()}
+            className="font-display rounded-full border border-[var(--border)] bg-[#2b1708]/85 px-5 py-2.5 text-sm text-[#ffe9bd] transition active:translate-y-0.5 disabled:opacity-60"
+          >
+            {enterGuest.isPending ? "Entrando…" : "Entrar como visitante"}
+          </button>
+          <p className="mt-2 text-xs font-semibold text-[var(--dim)]">
+            Visitante começa com 100 fichas e não guarda saldo: saiu do jogo,
+            perdeu as fichas.
+          </p>
+        </div>
+      )}
     </>
+  );
+}
+
+function HomeHeader({ onRules }: { onRules: () => void }) {
+  return (
+    <>
+      <div className="relative overflow-hidden rounded-3xl border border-[#6b4423] shadow-2xl">
+        <img src={woodImg} alt="" className="h-[84px] w-full object-cover" />
+        <button
+          type="button"
+          onClick={onRules}
+          className="absolute right-3 top-3 z-10 rounded-full bg-black/55 px-3.5 py-1.5 text-xs font-extrabold text-[#ffe9bd]"
+        >
+          Regras da mesa
+        </button>
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-black/25 via-transparent to-black/45 px-4 text-center">
+          <div className="mb-2 flex gap-1.5" aria-hidden="true">
+            <TileView a={6} b={6} length={44} angle={-6} />
+            <TileView a={6} b={3} length={44} angle={5} />
+          </div>
+          <h1 className="font-display text-2xl text-[#fff7e6] drop-shadow-[0_3px_0_rgba(0,0,0,.55)]">
+            DOMINÓ
+          </h1>
+          <p className="text-sm font-bold text-[#ffe9bd] drop-shadow">
+            Quatro pontas · cinquenta · até 200
+          </p>
+        </div>
+      </div>
+      <div
+        className="relative -mt-1 flex h-7 items-center justify-center overflow-hidden rounded-b-3xl border border-t-0 border-[#5d130c]"
+        style={{ backgroundImage: `url(${barrelImg})`, backgroundSize: "cover" }}
+        aria-hidden="true"
+      >
+        <span className="font-display text-sm tracking-[0.35em] text-[#ffd9a8]/90">
+          GASOLINA
+        </span>
+      </div>
+    </>
+  );
+}
+
+function HomeFooter() {
+  return (
+    <>
+      <footer className="mt-auto flex items-end justify-between pt-8 text-[11px] font-bold text-[#ffe9bd]/70 [text-shadow:0_1px_4px_rgba(0,0,0,.8)]">
+        <span className="tracking-normal">
+          <a href="/privacidade" className="underline underline-offset-2">
+            Privacidade
+          </a>
+          {" · "}
+          <a href="/termos" className="underline underline-offset-2">
+            Termos
+          </a>
+        </span>
+        <span className="tracking-[0.22em]">PONTIPLAY</span>
+      </footer>
+      <div className="h-4 shrink-0" aria-hidden="true" />
+    </>
+  );
+}
+
+/**
+ * Tela de entrada do jogo: aparece depois da entrada animada pra quem não
+ * está logado, antes das opções de jogar. Logar/cadastrar abre o menu pela
+ * conta; visitante entra pelo botão discreto (fichas zeram ao sair).
+ */
+function EntryScreen({
+  playerId,
+  googleEnabled,
+  onAuthChange,
+  onNotice,
+  onRules,
+  onGuestEntered,
+}: {
+  playerId: string;
+  googleEnabled: boolean;
+  onAuthChange: () => void;
+  onNotice: (msg: string) => void;
+  onRules: () => void;
+  onGuestEntered: () => void;
+}) {
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-safe pt-6">
+      <HomeHeader onRules={onRules} />
+      <ContaScreen
+        playerId={playerId}
+        account={null}
+        googleEnabled={googleEnabled}
+        chips={null}
+        onAuthChange={onAuthChange}
+        onNotice={onNotice}
+        onDone={() => {}}
+        entry
+        onGuestEntered={onGuestEntered}
+      />
+      <HomeFooter />
+    </main>
   );
 }
 
@@ -497,6 +677,7 @@ function Home({
   account,
   googleEnabled,
   onAuthChange,
+  onExitToEntry,
   chips,
   rooms,
   onEnter,
@@ -510,6 +691,7 @@ function Home({
   account: ApiResponse<typeof api, "authStatus">["account"];
   googleEnabled: boolean;
   onAuthChange: () => void;
+  onExitToEntry: () => void;
   chips: number | null;
   rooms: ApiResponse<typeof api, "getProfile">["rooms"];
   onEnter: (view: View) => void;
@@ -700,37 +882,7 @@ function Home({
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-safe pt-6">
-      <div className="relative overflow-hidden rounded-3xl border border-[#6b4423] shadow-2xl">
-        <img src={woodImg} alt="" className="h-[84px] w-full object-cover" />
-        <button
-          type="button"
-          onClick={onRules}
-          className="absolute right-3 top-3 z-10 rounded-full bg-black/55 px-3.5 py-1.5 text-xs font-extrabold text-[#ffe9bd]"
-        >
-          Regras da mesa
-        </button>
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-black/25 via-transparent to-black/45 px-4 text-center">
-          <div className="mb-2 flex gap-1.5" aria-hidden="true">
-            <TileView a={6} b={6} length={44} angle={-6} />
-            <TileView a={6} b={3} length={44} angle={5} />
-          </div>
-          <h1 className="font-display text-2xl text-[#fff7e6] drop-shadow-[0_3px_0_rgba(0,0,0,.55)]">
-            DOMINÓ
-          </h1>
-          <p className="text-sm font-bold text-[#ffe9bd] drop-shadow">
-            Quatro pontas · cinquenta · até 200
-          </p>
-        </div>
-      </div>
-      <div
-        className="relative -mt-1 flex h-7 items-center justify-center overflow-hidden rounded-b-3xl border border-t-0 border-[#5d130c]"
-        style={{ backgroundImage: `url(${barrelImg})`, backgroundSize: "cover" }}
-        aria-hidden="true"
-      >
-        <span className="font-display text-sm tracking-[0.35em] text-[#ffd9a8]/90">
-          GASOLINA
-        </span>
-      </div>
+      <HomeHeader onRules={onRules} />
 
       <div className="mt-3 flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[#2b1708]/90 px-4 py-2">
         {account?.avatarUrl ? (
@@ -757,16 +909,30 @@ function Home({
           <span className="block text-xs font-semibold text-[var(--dim)]">
             {account
               ? `@${account.username}${account.google ? " · Google" : ""} · fichas guardadas na conta`
-              : "Escolhe um nome pra sentar na mesa, ou entra na conta."}
+              : "Visitante não guarda fichas: saiu, zerou."}
           </span>
         </span>
-        <button
-          type="button"
-          onClick={() => setScreen("conta")}
-          className="font-display shrink-0 rounded-full bg-[var(--accent)] px-3 py-1.5 text-[11px] text-[var(--on-accent)]"
-        >
-          {account ? "MINHA CONTA" : "LOGIN"}
-        </button>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => setScreen("conta")}
+            className="font-display rounded-full bg-[var(--accent)] px-3 py-1.5 text-[11px] text-[var(--on-accent)]"
+          >
+            {account ? "MINHA CONTA" : "LOGIN"}
+          </button>
+          {!account && (
+            <button
+              type="button"
+              onClick={() => {
+                onNotice("Você saiu como visitante. As fichas não ficam guardadas.");
+                onExitToEntry();
+              }}
+              className="px-2 text-[11px] font-extrabold text-[var(--dim)] underline underline-offset-2"
+            >
+              Sair
+            </button>
+          )}
+        </span>
       </div>
 
       <label className="mt-2 block text-sm font-bold text-[var(--dim)]" htmlFor="player-name">
@@ -881,6 +1047,7 @@ function Home({
             onAuthChange={onAuthChange}
             onNotice={onNotice}
             onDone={() => setScreen("menu")}
+            onLogout={onExitToEntry}
           />
         </>
       )}
@@ -1142,19 +1309,7 @@ function Home({
         </>
       )}
 
-      <footer className="mt-auto flex items-end justify-between pt-8 text-[11px] font-bold text-[#ffe9bd]/70 [text-shadow:0_1px_4px_rgba(0,0,0,.8)]">
-        <span className="tracking-normal">
-          <a href="/privacidade" className="underline underline-offset-2">
-            Privacidade
-          </a>
-          {" · "}
-          <a href="/termos" className="underline underline-offset-2">
-            Termos
-          </a>
-        </span>
-        <span className="tracking-[0.22em]">PONTIPLAY</span>
-      </footer>
-      <div className="h-4 shrink-0" aria-hidden="true" />
+      <HomeFooter />
     </main>
   );
 }
