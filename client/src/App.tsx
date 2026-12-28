@@ -2162,7 +2162,9 @@ function SeatBadge({
     view.mode === "dupla" ? (TEAM_STYLE[teamOf(seat)] ?? TEAM_STYLE[0]) : null;
   return (
     <div
-      className={`relative flex items-center gap-1.5 rounded-2xl border-2 py-1 pl-1 pr-2 shadow-[0_8px_18px_rgba(30,12,2,.6)] ${
+      className={`relative flex items-center gap-1.5 rounded-2xl border-2 pl-1 pr-2 shadow-[0_8px_18px_rgba(30,12,2,.6)] ${
+        variant === "top" ? "py-0.5" : "py-1"
+      } ${
         isTurn ? "turn-glow" : ""
       } ${variant === "me" ? "w-[104px] shrink-0" : ""}`}
       style={{
@@ -2184,7 +2186,9 @@ function SeatBadge({
     >
       {micOn && (
         <span
-          className={`absolute -bottom-2.5 -left-1.5 z-10 rounded-full border px-1 py-0.5 text-[10px] leading-none shadow ${
+          className={`absolute -left-1.5 z-10 rounded-full border px-1 py-0.5 text-[10px] leading-none shadow ${
+            variant === "top" ? "-top-2" : "-bottom-2.5"
+          } ${
             speaking
               ? "border-[var(--accent)] bg-[var(--accent)]"
               : "border-[rgba(232,182,76,.8)] bg-[#2b1708]"
@@ -2203,8 +2207,8 @@ function SeatBadge({
         <img
           src={info.avatarUrl}
           alt=""
-          width={variant === "me" ? 38 : 34}
-          height={variant === "me" ? 38 : 34}
+          width={variant === "me" ? 38 : variant === "top" ? 28 : 34}
+          height={variant === "me" ? 38 : variant === "top" ? 28 : 34}
           className="shrink-0 rounded-full border-2 object-cover"
           style={{ borderColor: teamStyle?.main ?? "rgba(232,182,76,.85)" }}
           referrerPolicy="no-referrer"
@@ -2212,7 +2216,7 @@ function SeatBadge({
       ) : (
         <HatAvatar
           seat={seat}
-          size={variant === "me" ? 38 : 34}
+          size={variant === "me" ? 38 : variant === "top" ? 28 : 34}
           ring={teamStyle?.main}
         />
       )}
@@ -2220,17 +2224,33 @@ function SeatBadge({
         <span className="block text-[13px] font-extrabold leading-[1.05] [overflow-wrap:anywhere]">
           {displayName}
         </span>
-        {teamStyle && (
-          <span className="mt-0.5 block">
-            <TeamChip team={teamOf(seat)} />
+        {variant === "top" ? (
+          // Crachá do parceiro compacto numa faixa só acima da tábua:
+          // selo da equipe e contagem lado a lado, pra nunca invadir a
+          // madeira e tampar pedra na beira de cima.
+          <span className="mt-0.5 flex items-center gap-1.5">
+            {teamStyle && <TeamChip team={teamOf(seat)} />}
+            <span className="whitespace-nowrap text-[10px] font-bold leading-tight text-[var(--dim)]">
+              {info.kind === "bot" ? "robô · " : ""}
+              {count} {count === 1 ? "pedra" : "pedras"}
+              {view.mode === "solo" ? ` · ${view.scores[seat] ?? 0}` : ""}
+            </span>
           </span>
+        ) : (
+          <>
+            {teamStyle && (
+              <span className="mt-0.5 block">
+                <TeamChip team={teamOf(seat)} />
+              </span>
+            )}
+            <span className="block whitespace-nowrap text-[10px] font-bold leading-tight text-[var(--dim)]">
+              {info.kind === "bot" && variant !== "side" ? "robô · " : ""}
+              {count} {count === 1 ? "pedra" : "pedras"}
+              {view.mode === "solo" ? ` · ${view.scores[seat] ?? 0}` : ""}
+            </span>
+          </>
         )}
-        <span className="block whitespace-nowrap text-[10px] font-bold leading-tight text-[var(--dim)]">
-          {info.kind === "bot" && variant !== "side" ? "robô · " : ""}
-          {count} {count === 1 ? "pedra" : "pedras"}
-          {view.mode === "solo" ? ` · ${view.scores[seat] ?? 0}` : ""}
-        </span>
-        {isTurn && (
+        {isTurn && variant !== "top" && (
           <span className="mt-0.5 block h-1.5 w-full min-w-10 overflow-hidden rounded-full bg-white/15">
             <span
               className="block h-full rounded-full transition-[width] duration-200"
@@ -2248,7 +2268,11 @@ function SeatBadge({
         </span>
       )}
       {view.quatro.some((q) => q.seat === seat) && (
-        <span className="font-display absolute -bottom-3 right-1 rotate-[3deg] whitespace-nowrap rounded-lg bg-[var(--brass)] px-1.5 py-0.5 text-[10px] text-[#2b1708] shadow">
+        <span
+          className={`font-display absolute rotate-[3deg] whitespace-nowrap rounded-lg bg-[var(--brass)] px-1.5 py-0.5 text-[10px] text-[#2b1708] shadow ${
+            variant === "top" ? "-top-3 left-1" : "-bottom-3 right-1"
+          }`}
+        >
           4 CARROÇAS
         </span>
       )}
@@ -2256,11 +2280,17 @@ function SeatBadge({
   );
 }
 
-function OpponentRack({ count, vertical }: { count: number; vertical: boolean }) {
+// Suporte das pedras viradas de um oponente: fileirinha horizontal
+// compacta que mora FORA da tábua (faixa de cima pro parceiro, faixa
+// do GASOLINA pros lados, acima do crachá de cada um). Antes os lados
+// ficavam verticais sobre a borda da madeira e tampavam a pedra da
+// ponta quando o braço chegava na beira (reclamação dele em
+// 2026-12-27: "esses lado aí tampando a pedra na beira").
+function OpponentRack({ count }: { count: number }) {
   if (count === 0) return null;
   return (
     <div
-      className={`pointer-events-none flex ${vertical ? "flex-col px-0.5 py-1" : "flex-row px-1 py-0.5"} items-center justify-center rounded-[5px] border border-[rgba(40,18,4,.8)] shadow-[0_10px_16px_rgba(30,12,2,.55),inset_0_2px_2px_rgba(255,220,170,.45)]`}
+      className="pointer-events-none flex flex-row items-center justify-center rounded-[5px] border border-[rgba(40,18,4,.8)] px-1 py-0.5 shadow-[0_10px_16px_rgba(30,12,2,.55),inset_0_2px_2px_rgba(255,220,170,.45)]"
       style={{ background: "linear-gradient(180deg, #8a5426, #5f3712)" }}
       aria-hidden="true"
     >
@@ -2268,13 +2298,9 @@ function OpponentRack({ count, vertical }: { count: number; vertical: boolean })
         <div
           key={i}
           className="flex shrink-0 items-center justify-center"
-          style={
-            vertical
-              ? { marginTop: i === 0 ? 0 : -11, width: 16, height: 26 }
-              : { marginLeft: i === 0 ? 0 : 3, width: 15, height: 30 }
-          }
+          style={{ marginLeft: i === 0 ? 0 : 1, width: 10, height: 20 }}
         >
-          <TileBack length={vertical ? 26 : 30} angle={90} />
+          <TileBack length={20} angle={90} />
         </div>
       ))}
     </div>
@@ -2709,19 +2735,15 @@ function Game({
             />
           </div>
 
-          {/* Parceiro no topo, suporte dele encostado na tábua */}
-          <div className="absolute right-1 top-0.5 z-30">
+          {/* Parceiro no topo: crachá compacto e suporte dele na faixa
+              acima da tábua (a tábua começa em pt-[44px]), sem invadir
+              a madeira. Os suportes dos lados moram na faixa do
+              GASOLINA, abaixo da tábua — nada tampa pedra na beira. */}
+          <div className="absolute right-1 top-0 z-30">
             <SeatBadge view={view} seat={topSeat} remainingMs={remainingMs} variant="top" voice={voice} />
           </div>
-          <div className="absolute left-[24%] top-[34px] z-20 -translate-x-1/2">
-            <OpponentRack count={view.handCounts[topSeat] ?? 0} vertical={false} />
-          </div>
-          {/* Suportes dos lados nas bordas da tábua */}
-          <div className="absolute left-0 top-[46%] z-20 -translate-y-1/2">
-            <OpponentRack count={view.handCounts[rightSeat] ?? 0} vertical />
-          </div>
-          <div className="absolute right-0 top-[46%] z-20 -translate-y-1/2">
-            <OpponentRack count={view.handCounts[leftSeat] ?? 0} vertical />
+          <div className="absolute left-[24%] top-[8px] z-20 -translate-x-1/2">
+            <OpponentRack count={view.handCounts[topSeat] ?? 0} />
           </div>
 
           <div className="relative z-10 flex h-full flex-col px-[7px] pt-[44px]">
@@ -2916,24 +2938,6 @@ function Game({
                 </div>
               )}
 
-              <div className="pointer-events-none absolute left-1/2 top-2 z-30 flex w-[min(88%,380px)] -translate-x-1/2 flex-col items-center gap-1.5">
-                {toasts.map((toast) => (
-                  <p
-                    key={toast.id}
-                    className="toast-in rounded-2xl bg-black/78 px-3.5 py-2 text-center text-[13px] font-bold leading-snug text-[#fff3d6] shadow-xl"
-                  >
-                    {toast.text}
-                  </p>
-                ))}
-              </div>
-              {banner && (
-                <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-                  <p className="shout-pop font-display rounded-3xl bg-[#a31d14] px-4 py-3 text-center text-3xl text-[#ffe9bd] shadow-2xl">
-                    {banner}
-                  </p>
-                </div>
-              )}
-
               {(view.phase === "handEnd" || view.phase === "matchEnd") && (
                 <HandEndOverlay
                   view={view}
@@ -2977,19 +2981,26 @@ function Game({
               )}
             </div>
 
-            <div
-              className="flex h-8 shrink-0 items-center justify-center"
-              aria-hidden="true"
-            >
+            {/* Faixa do GASOLINA com os suportes dos lados nas pontas,
+                acima do crachá de cada um e abaixo da tábua: o braço
+                pode chegar na beira e dobrar no canto sem nada por cima. */}
+            <div className="relative flex h-8 shrink-0 items-center justify-center">
+              <div className="absolute left-0.5 top-1/2 z-20 -translate-y-1/2">
+                <OpponentRack count={view.handCounts[rightSeat] ?? 0} />
+              </div>
               <span
                 className="font-display text-[clamp(24px,7.5vw,34px)] leading-none tracking-[0.16em] text-[rgba(246,231,205,.95)]"
                 style={{
                   transform: "scaleY(1.08)",
                   textShadow: "0 2px 0 rgba(90,25,10,.65), 0 3px 10px rgba(0,0,0,.35)",
                 }}
+                aria-hidden="true"
               >
                 GASOLINA
               </span>
+              <div className="absolute right-0.5 top-1/2 z-20 -translate-y-1/2">
+                <OpponentRack count={view.handCounts[leftSeat] ?? 0} />
+              </div>
             </div>
 
             {/* Lados nos cantos de baixo, mensagem da vez no meio */}
@@ -3016,6 +3027,27 @@ function Game({
               <SeatBadge view={view} seat={leftSeat} remainingMs={remainingMs} voice={voice} />
             </div>
           </div>
+
+          {/* Avisos e grito sobre a faixa dos crachás, nunca sobre a
+              tábua: mensagem não tampa pedra na beira. A pilha é
+              cortada na altura da faixa (GASOLINA + crachás). */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-1 z-30 flex max-h-[86px] flex-col items-center justify-end gap-1.5 overflow-hidden px-2">
+            {toasts.map((toast) => (
+              <p
+                key={toast.id}
+                className="toast-in w-[min(88%,380px)] rounded-2xl bg-black/78 px-3.5 py-2 text-center text-[13px] font-bold leading-snug text-[#fff3d6] shadow-xl"
+              >
+                {toast.text}
+              </p>
+            ))}
+          </div>
+          {banner && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-2">
+              <p className="shout-pop font-display rounded-3xl bg-[#a31d14] px-4 py-3 text-center text-3xl text-[#ffe9bd] shadow-2xl">
+                {banner}
+              </p>
+            </div>
+          )}
         </div>
       </OneScreen.Fill>
 
